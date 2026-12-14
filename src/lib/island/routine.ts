@@ -1,0 +1,115 @@
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import { agendaRows, shiftDay, clock } from './agenda';
+import { dayKey, type Note } from './tools';
+
+export const scheduleKey='reva.routine.v1';
+export const defaults={
+  morning:false, start:'07:00', evening:false, end:'17:00',
+  quiet:false, from:'21:00', until:'07:00', meetings:true
+};
+export type Routine=typeof defaults;
+const validTime=(value:string)=>/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
+export function schedule():Routine{
+  try{
+    const s=JSON.parse(localStorage.getItem(scheduleKey)||'{}');
+    for(const [k,v] of Object.entries(defaults)){
+      if(typeof v!==typeof s[k]||typeof v==='string'&&!validTime(s[k]))return {...defaults};
+    }
+    return s;
+  }catch{return {...defaults}}
+}
+
+function quiet(t:string,p:Routine){
+  if(!p.quiet)return false;
+  return p.from<p.until ? t>=p.from&&t<p.until : t>=p.from||t<p.until;
+}
+function due(p:Routine,now:Date){
+  const t=clock(now.getHours()*60+now.getMinutes()).replace('.',':');
+  if(quiet(t,p))return '';
+  if(p.evening&&p.end<=t)return 'evening';
+  if(p.morning&&p.start<=t&&t<(p.evening?p.end:'12:00'))return 'morning';
+  return '';
+}
+
+type Daily={id:string;heading:string;summary:string};
+type Entry=Pick<Note,'id'|'text'|'day'>;
+function digest(data:Entry[],now:Date,slot:string,avoidMeetings:boolean){
+  const entries=data.map(item=>({...item,link:'',color:'',updated:0,revision:'',pinned:false}));
+  const today=agendaRows(entries,now);
+  const active=today.filter(r=>!r.done);
+  const minute=now.getHours()*60+now.getMinutes();
+  const underway=active.some(r=>r.timing?.end && r.timing.start<=minute && minute<r.timing.end &&
+    /\b(?:rapat|meet(?:ing)?|zoom|panggilan|konferensi)\b/i.test(r.title));
+  if(avoidMeetings&&underway)return null;
+  const evening=slot==='evening';
+  const main=evening?(today.length-active.length)+' selesai · '+active.length+' masih terbuka'
+    : active.length+' kegiatan · '+active.filter(r=>r.priority).length+' prioritas';
+  const info=[main];
+  const clashes=active.filter(r=>r.conflict);
+  if(clashes.length)info.push(clashes.length+' kegiatan bentrok');
+  const decision=active.find(r=>r.decision);
+  if(decision)info.push('Perlu keputusan'+(decision.timing?' pukul '+clock(decision.timing.start):''));
+  if(evening){
+    const tomorrow=agendaRows(entries,shiftDay(now,1)).filter(r=>!r.done);
+    info.push(tomorrow.length+' kegiatan besok');
+  }else{
+    const upcoming=active.find(r=>r.timing&&r.timing.start>minute);
+    if(upcoming?.timing)info.push('Berikutnya pukul '+clock(upcoming.timing.start));
+  }
+  return {id:dayKey(now)+'-'+slot,heading:evening?'Rekap sore':'Agenda pagi',summary:info.join(' · ')};
+}
+
+// A single wake-up clock while enabled. Only the current slot is relevant
+// after sleep. No background titles, calendar results or queries go to disk.
+export function runRoutine(publish:(entry:Daily|null,unread:boolean)=>void){
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  let revision=0,disposed=false,delivered='',unavailableUntil=0;
+  const seen='reva.routine.seen';
+  function clear(){
+    delivered='';publish(null,false);
+  }
+  async function run(){
+    clearTimeout(timer);
+    const token=++revision;
+    const p=schedule(),now=new Date(),slot=due(p,now);
+    if(disposed||(!p.morning&&!p.evening)){clear();return}
+    timer=setTimeout(run,60_000-(now.getSeconds()*1000+now.getMilliseconds())+50);
+    if(!slot){clear();return}
+    const id=dayKey(now)+'-'+slot;
+    if(id===delivered||Date.now()<unavailableUntil)return;
+    if(delivered)clear();
+    try{
+      const data=await invoke<Entry[]>('island_days');
+      if(token!==revision||disposed)return;
+      const current=new Date();
+      if(dayKey(current)!==dayKey(now)||due(schedule(),current)!==slot)return;
+      const item=digest(data,current,slot,p.meetings);
+      if(!item){unavailableUntil=Date.now()+55_000;return}
+      delivered=id;
+      publish(item,localStorage.getItem(seen)!==id);
+    }catch{
+      if(token===revision){clear();unavailableUntil=Date.now()+55_000}
+    }
+  }
+  function reset(){
+    revision++;clear();unavailableUntil=0;
+    clearTimeout(timer);
+    if(!disposed)timer=setTimeout(run,450);
+  }
+  function storage(e:StorageEvent){if(!e.key||e.key===scheduleKey)reset()}
+  const hooks=[
+    listen('notes:changed',reset),
+    listen('safe-mode:changed',reset),
+    listen<{permission:string}>('permission:status-changed',e=>{
+      if(['local_files_or_storage','windows_system_control'].includes(e.payload.permission))reset();
+    })
+  ];
+  window.addEventListener('storage',storage);
+  void run();
+  return ()=>{
+    disposed=true;revision++;clearTimeout(timer);
+    window.removeEventListener('storage',storage);
+    for(const sub of hooks)void sub.then(stop=>stop());
+  };
+}

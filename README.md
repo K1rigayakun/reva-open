@@ -30,6 +30,10 @@ Combine up to six supported checks. Try “Cek jadwal besok, siapkan rapat jam 2
 
 “Cek biaya dan lihat pesanan” uses the open table and local orders. The amount check requires a single Biaya or Pengeluaran column in a complete table. Review the rows for subtotals and mixed currencies before using the result.
 
+In **Pengaturan → Agenda**, opt in to a morning summary or an afternoon recap. Choose local times and, optionally, a quiet interval. REVA uses the island bell while the app is running and has access to local notes. Opening a summary takes you to the current agenda. It does not read your inbox or join a call.
+
+The summary uses the first 50 characters of each dated note's first line. Include a time range and a meeting keyword such as “14.00–14.30 Rapat” for automatic deferral. This setting pauses the daily summaries only. If you miss a window, REVA shows the current summary instead of stacking old ones.
+
 Choose **Tanya** or use a voice command to request a document. Try “buka dokumen”, “ringkas yang tadi”, “tampilkan diagram lingkaran” and “jadikan Excel”. Select the file in the Windows dialog. Summaries extract passages or numeric extremes locally. Charts need categories followed by numeric data. The Gemini tool can request a view only. It receives the question through the configured assistant, never the selected file from this tool. Review the preview and select a new file name to export.
 
 Use the Python setup above for the local tools as well. Supported inputs are UTF-8 TXT, Markdown, CSV, TSV, searchable PDF, DOCX, PPTX and XLSX. The preview is limited to 12 MiB, 60,000 characters, 500 rows and 40 columns. It reads up to 40 PDF pages, 60 slides, the active workbook sheet or the first Word table. Scans require OCR. The original document is unchanged.

@@ -116,6 +116,9 @@ h2,p,small,h3{margin:0}h2{font-size:18px;letter-spacing:-.32px;font-weight:580;l
 .to-editor{pointer-events:none}
 .notices{width:100%;height:100%;overflow:auto}
 .notices p{margin-top:10px;font-size:14px}
+.notices .daily{display:grid;gap:5px;text-align:left;line-height:1.45;width:100%;margin-top:9px;padding:10px 14px;border-radius:17px;background:#ffffff12;font-size:14px}
+.notices .daily b{color:var(--focus)}
+.notices .daily:hover{background:#ffffff20}
 .alerts{position:relative}
 .alerts.unread:after{content:'';position:absolute;right:2px;top:5px;width:6px;height:6px;border-radius:50%;background:var(--focus)}
 .stream{display:flex;width:76px;height:30px;position:relative;align-items:center;justify-content:center;overflow:hidden}

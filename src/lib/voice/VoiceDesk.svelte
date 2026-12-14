@@ -3,6 +3,7 @@
   import { onMount } from 'svelte';
   import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
   import { invoke } from '@tauri-apps/api/core';
+  import { schedule, scheduleKey, type Routine } from '../island/routine';
 
   type Settings = { enabledFeatureIds: number[]; grantedPermissions: string[] };
   type Result = { message: string; text: string | null };
@@ -22,10 +23,31 @@
   let settings = $state<Settings>({ grantedPermissions: [], enabledFeatureIds: [] });
   let { startInVoice=false,restore }: { startInVoice?:boolean;restore:()=>void } = $props();
   const pages = [
-    ['display','Tampilan','gear'], ['permissions','Izin sesi','check'], ['keys','Kunci API','key'], ['speech','Suara','mic']
+    ['display','Tampilan','gear'], ['routine','Agenda','today'], ['permissions','Izin sesi','check'], ['keys','Kunci API','key'], ['speech','Suara','mic']
   ] as const;
   type Section = typeof pages[number][0];
   let tab=$state<Section>('display');
+  let routine=$state(schedule());
+  function setRoutine(change:Partial<Routine>){
+    const next={...routine,...change};
+    if(next.morning&&next.evening&&next.start>=next.end){
+      message='Pilih waktu rekap setelah agenda pagi.';
+    }else if(next.quiet&&next.from===next.until){
+      message='Pilih waktu mulai dan selesai yang berbeda.';
+    }else if(next.morning&&next.start>='12:00'){
+      message='Pilih waktu agenda pagi sebelum pukul 12.00.';
+    }else if(next.evening&&next.end<'12:00'){
+      message='Pilih waktu rekap setelah tengah hari.';
+    }else{
+      localStorage.setItem(scheduleKey,JSON.stringify(next));routine=next;message='';
+      return;
+    }
+    routine={...routine};
+  }
+  function setTime(key:'start'|'end'|'from'|'until',field:HTMLInputElement){
+    if(field.value)setRoutine({[key]:field.value});
+    field.value=routine[key];
+  }
   import { applyTheme } from '../island/theme';
   let look=$state(localStorage.getItem('reva.look') || 'glass');
   let tint=$state(localStorage.getItem('reva.tint') || '#352b50');
@@ -279,6 +301,29 @@
       </select>
     </div>
 
+  {:else if tab==='routine'}
+    <h2>Ringkasan harian</h2>
+    <p>Masuk ke lonceng saat REVA berjalan. Waktu mengikuti laptop.</p>
+    <div class="setting">
+      <label class="row"><input type="checkbox" checked={routine.morning} onchange={e=>setRoutine({morning:e.currentTarget.checked})}/>Agenda pagi</label>
+      <input type="time" aria-label="Jam agenda pagi" value={routine.start} onchange={e=>setTime('start',e.currentTarget)}/>
+    </div>
+    <div class="setting">
+      <label class="row"><input type="checkbox" checked={routine.evening} onchange={e=>setRoutine({evening:e.currentTarget.checked})}/>Rekap sore</label>
+      <input type="time" aria-label="Jam rekap sore" value={routine.end} onchange={e=>setTime('end',e.currentTarget)}/>
+    </div>
+    <div class="setting">
+      <label class="row"><input type="checkbox" checked={routine.quiet} onchange={e=>setRoutine({quiet:e.currentTarget.checked})}/>Waktu tenang</label>
+      <div class="controls">
+        <input type="time" aria-label="Mulai waktu tenang" value={routine.from} onchange={e=>setTime('from',e.currentTarget)}/>
+        <span>sampai</span>
+        <input type="time" aria-label="Akhir waktu tenang" value={routine.until} onchange={e=>setTime('until',e.currentTarget)}/>
+      </div>
+    </div>
+    <label class="row"><input type="checkbox" checked={routine.meetings} onchange={e=>setRoutine({meetings:e.currentTarget.checked})}/>Tunda ringkasan selama rapat yang terjadwal</label>
+    {#if (routine.morning||routine.evening)&&(!enabled(236)||!permitted('local_files_or_storage')||!permitted('windows_system_control'))}
+      <small>Periksa akses catatan, Berkas lokal dan Kontrol Windows di Izin sesi.</small>
+    {/if}
   {:else if tab==='permissions'}
     <h2>Izin sesi</h2>
     <p>Berlaku sampai REVA ditutup. Mematikan izin menghentikan fitur terkait.</p>
@@ -372,6 +417,7 @@
   .row{display:flex;gap:9px;cursor:pointer;font-weight:540;padding:9px 0;align-items:flex-start}
   .row input{width:16px;height:16px;flex-shrink:0;accent-color:var(--reva-accent,#d5b5ff);margin:2px 0 0}
   select{font-size:13px;margin-left:6px}
+  input[type=time]{width:104px;min-width:0;padding:7px 6px;color-scheme:dark;font:inherit;font-size:14px;font-variant-numeric:tabular-nums}
   option{background:#292a33}
   .permissions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0}
   .permissions section,.speech{background:#ffffff08;border:1px solid #ffffff17;padding:15px;border-radius:17px}

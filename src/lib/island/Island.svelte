@@ -2,12 +2,14 @@
   import { onMount } from 'svelte';
   import { listen } from '@tauri-apps/api/event';
   import { mountIsland } from '../../../design/island/engine.mjs';
+  import { runRoutine } from './routine';
   import './island.css';
   let root: HTMLDivElement;
   onMount(() => {
     const surface=mountIsland(root);
+    const stopRoutine=runRoutine(surface.daily);
     const subscriptions=Object.entries(surface.events).map(([name,handle]) => listen(name,event=>handle(event.payload)));
-    return () => { surface.dispose(); for(const task of subscriptions)void task.then(off=>off()); };
+    return () => { stopRoutine(); surface.dispose(); for(const task of subscriptions)void task.then(off=>off()); };
   });
 </script>
 <div id="island" bind:this={root}>
