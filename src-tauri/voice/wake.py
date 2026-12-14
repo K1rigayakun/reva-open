@@ -11,7 +11,7 @@ MODEL = "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01"
 
 
 class Listener:
-    def __init__(self, threshold=0.18, boost=1.2):
+    def __init__(self, threshold=0.11, boost=1.2):
         import sherpa_onnx as sr
         root = Path(os.environ["LOCALAPPDATA"]) / "REVA" / "voice" / "assets" / MODEL
 

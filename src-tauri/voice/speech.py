@@ -40,6 +40,8 @@ def groq(samples,purpose,lang):
         body.extend(f'--{boundary}\r\nContent-Disposition: form-data; name="{label}"\r\n\r\n{value}\r\n'.encode('ascii'))
     part("model",model)
     part("temperature","0")
+    if purpose == "command" and lang == "id":
+        part("prompt","Hei Reva. Tolong cek tanggal hari ini, jam, agenda, dan jadwal rapat.")
     if lang!="auto":part("language",lang)
     part("response_format","verbose_json" if purpose=="meeting" else "json")
     if purpose=="meeting":part("timestamp_granularities[]","word")
@@ -114,6 +116,9 @@ def transcribe(sound, purpose, lang, speakers, grant, progress=lambda x:None):
         progress("Mengubah ucapan menjadi teks di Groq…")
         text=groq(sound,purpose,lang).get('text','').strip()
         if not text:raise UserError("Groq tidak mengembalikan teks.")
+        if lang == "id":
+            from calendar_id import fix_date
+            text = fix_date(text)
         return text
     words=[]
     for offset,clip in chunks(sound):

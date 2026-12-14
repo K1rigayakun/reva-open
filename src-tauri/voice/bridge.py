@@ -113,6 +113,11 @@ def run(job):
                     out.writeframes(source.read(dtype="int16").tobytes())
             winsound.PlaySound(audio.getvalue(), winsound.SND_MEMORY | winsound.SND_NODEFAULT)
             return reply(provider + " · Selesai diputar.")
+        if op in ("answer", "gemini"):
+            from calendar_id import date_answer
+            local = date_answer(job["text"])
+            if local:
+                return reply("Kalender Windows", local)
         if op == "answer":
             text, _ = answer("Gemini", job["text"], confirm, spoken=True)
             return reply("Jawaban REVA", text)
