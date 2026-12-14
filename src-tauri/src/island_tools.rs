@@ -35,6 +35,8 @@ fn access(
     .map_err(|e| e.code())
 }
 const SURFACE_WORDS: &[&str] = &[
+    "pesan suara",
+    "voice note",
     "cek biaya",
     "hitung biaya",
     "cek pengeluaran",

@@ -101,6 +101,21 @@ def run(job):
             prompt = transcribe(sound, "command", lang, 0, True)
             return reply("Perintah suara", prompt)
         if op == "meeting":
+            if job["text"] == "voice-note":
+                from voice_note import annotate
+                path = filedialog.askopenfilename(parent=root, title="Pilih pesan suara yang diizinkan",
+                    filetypes=[("Pesan suara", "*.opus *.ogg *.wav *.flac *.mp3")])
+                if not path:
+                    raise UserError("Dibatalkan.")
+                sound = audio_file(path)
+                if not messagebox.askyesno("REVA · Pesan suara",
+                        "Kamu punya izin pemilik suara dan setuju mengirim rekaman ini ke Groq?",
+                        detail=f"{Path(path).name} · {len(sound)/16000:.1f} detik\n"
+                               "REVA hanya menyalin ucapan. Tidak ada pesan yang dibalas.",
+                        parent=root, default=messagebox.NO):
+                    raise UserError("Dibatalkan.")
+                transcript = transcribe(sound, "meeting", "auto", 0, True)
+                return reply("Pesan suara", annotate(transcript))
             path = recent_meeting() if job["text"] == "latest" else None
             if path is None:
                 path = filedialog.askopenfilename(parent=root, title="Pilih rekaman yang diizinkan",

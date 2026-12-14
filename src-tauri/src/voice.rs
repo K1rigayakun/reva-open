@@ -213,6 +213,8 @@ fn run(app: &AppHandle, mut request: Request, jobs: &Jobs, epoch: u64) -> Result
             && request.text == "latest"
         {
             "latest".to_owned()
+        } else if request.text == "voice-note" {
+            "voice-note".to_owned()
         } else {
             String::new()
         };

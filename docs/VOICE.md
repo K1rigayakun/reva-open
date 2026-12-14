@@ -61,6 +61,10 @@ The transcript opens on the right when narration starts. It stays available afte
 
 “Cari belajar Excel di YouTube” opens the results in the default browser. YouTube receives the search terms. For current events, try “Jelaskan tren penjualan terbaru Indonesia”. REVA sends the public topic to Google News and can send the question and up to five dated headlines to Gemini. The answer includes links to check the reporting. The summary covers headlines only. Avoid including confidential details in search requests. The filters cannot identify every private term.
 
+## Voice messages
+
+Request “Transkrip pesan suara” and select an authorized local Opus, Ogg, WAV, FLAC or MP3 file. REVA asks before sending the selected audio to Groq. Decline to cancel. The result stays in the current panel. Text in the message is never executed as a command. Check the original recording for names, dates and amounts. The highlighted details are text patterns, so they can miss or misidentify words. This workflow does not fetch attachments from a WhatsApp account.
+
 Ask for **Transkrip rapat terakhir** to transcribe audio. With local file permission, REVA considers WAV, FLAC, MP3 and OGG recordings from the last day in `Documents/Zoom` and `Documents/REVA/Rapat`, including one subfolder. If no supported recording is available the assistant asks for a file. Confirm participant consent and the file before upload. This does not automatically record live meetings.
 
 Fish first uses the direct free route. On a quota response, REVA asks before sharing the script and voice ID with [Fish S3 Pro free on OpenRouter](https://openrouter.ai/fish-audio/s3-pro%3Afree/). Declining ends the request. A second quota response can offer [S2.1 Pro](https://openrouter.ai/fish-audio/s2.1-pro) with a separate payment confirmation. Voice compatibility and model availability depend on the account. DeepSeek requests can offer paid OpenRouter Flash when the direct provider reports insufficient balance. Missing credentials, model errors and connection failures do not trigger paid retries.

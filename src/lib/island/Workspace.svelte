@@ -108,6 +108,22 @@
     const text=value.trim(),q=text.toLowerCase();
     if(!text||!canMove())return;
     prompt='';
+    if(/\b(?:pesan suara|voice note)\b/.test(q)){
+      page='ask';
+      if(/\b(?:jangan|tidak usah|ga usah|gak usah|batal|tanpa|kirim\w*|balas\w*|teruskan|hapus\w*|bagikan|simpan\w*)\b/.test(q)){
+        answer='Tidak ada rekaman yang diproses atau dibagikan.';return;
+      }
+      if(!/\b(?:transkrip\w*|transkripsi\w*|salin\w*|ubah\w* (?:pesan suara|voice note) (?:ke|jadi|menjadi) teks)\b/.test(q)){
+        answer='Untuk membaca rekaman, minta “transkrip pesan suara” lalu pilih berkasnya.';return;
+      }
+      pending=true;
+      try{
+        const result=await voice('meeting','voice-note');
+        answer=result.text||result.message;
+      }catch(e){status=problem(e)}
+      finally{pending=false}
+      return;
+    }
     const now=new Date();
     const follow=followDate(q,focus,now);
     if(follow){
