@@ -33,7 +33,7 @@ export interface LayoutInput {
   /** Present while the Calendar Dock is open. */
   calendar?: Size;
   /** Present while the Arc Menu is open. */
-  arc?: { entryCount: number; focusedIndex: number };
+  arc?: { entryCount: number; focusedIndex: number; placement?: 'side' | 'corner' };
   pills: readonly PillInput[];
   alerts: readonly AlertInput[];
   constraints?: {
@@ -77,7 +77,7 @@ export interface ArcGeometry {
   rect: Rect;
   center: { x: number; y: number };
   radius: number;
-  /** Occupied slots. Slot `k` shows entry `focusedIndex + k`; slot 0 is the focus. */
+  /** Focus first. A side wheel alternates previous and next entries around the focus. */
   slots: Rect[];
   /** Label of the focused entry, between the island and slot 0. Absent when there is no room. */
   labelRect?: Rect;
@@ -155,6 +155,18 @@ export function computeIslandLayout(input: LayoutInput): IslandLayout {
 
   const mainSize = size(input.main);
   const main: Rect = { x: safe.x + Math.floor((safe.width - mainSize.width) / 2), y: safe.y, ...mainSize };
+  // In side mode the focus is level with the island. Reserve equal room above
+  // and below it only while open, so the upper half never leaves the monitor.
+  const entries = input.arc?.entryCount ?? 0;
+  const side = entries > 0 && input.arc?.placement === 'side';
+  const radius = px(LAYOUT.arc.radius);
+  const d = px(LAYOUT.arc.item);
+  const step = side ? 27 : LAYOUT.arc.stepDeg;
+  const span = side ? Math.min(2, Math.floor((entries - 1) / 2)) * step : 0;
+  if (side) {
+    const extent = Math.ceil(radius * Math.sin(span * Math.PI / 180) + d / 2);
+    main.y += Math.min(Math.floor((safe.height - main.height) / 2), Math.max(0, extent - Math.floor(main.height / 2)));
+  }
   const mainCx = main.x + main.width / 2;
   obstacles.push(main);
 
@@ -174,25 +186,38 @@ export function computeIslandLayout(input: LayoutInput): IslandLayout {
   }
 
   let arc: { zone: Rect; cx: number; cy: number; radius: number; available: Rect[]; label?: Rect } | undefined;
-  const entries = input.arc?.entryCount ?? 0;
   if (input.arc && entries > 0) {
-    const d = px(LAYOUT.arc.item);
-    const radius = px(LAYOUT.arc.radius);
-    // the slot at 90 degrees sits exactly `gap` right of the island edge
-    const cx = right(main) + gap + Math.ceil(d / 2);
-    // the island's compact row, so the arc does not move when the island grows taller
-    const cy = main.y + Math.min(main.height, rowH) / 2;
+    const edge = side && calendar ? Math.max(right(main), right(calendar)) : right(main);
+    // Only the outermost pair must clear the calendar. Keep the focused
+    // slot close to the island so the far-right satellite still fits.
+    const anchor = (side ? edge - Math.floor(radius * Math.cos(span * Math.PI / 180)) : edge)
+      + gap + Math.ceil(d / 2);
+    const cx = side ? Math.min(anchor, right(safe) - Math.ceil(d / 2) - radius) : anchor;
+    const cy = main.y + (side ? main.height : Math.min(main.height, rowH)) / 2;
     const slotAt = (deg: number): Rect => {
       const a = (deg * Math.PI) / 180;
       return { x: Math.round(cx + radius * Math.cos(a) - d / 2), y: Math.round(cy + radius * Math.sin(a) - d / 2), width: d, height: d };
     };
-    let deg = 0;
-    while (deg <= 90 && !free(slotAt(deg))) deg += 1;
     const available: Rect[] = [];
-    for (; deg <= 90; deg += LAYOUT.arc.stepDeg) {
-      const slot = slotAt(deg);
-      if (!free(slot) || !available.every((other) => apart(slot, other))) break;
-      available.push(slot);
+    if (side) {
+      if (free(slotAt(0))) available.push(slotAt(0));
+      // Keep focus at index zero. Fit whole pairs or show fewer entries,
+      // never bend the remaining items down into a second column.
+      for (let deg = step; available.length && deg <= span; deg += step) {
+        const upper = slotAt(-deg);
+        const lower = slotAt(deg);
+        if (upper.x < edge + gap || !free(upper) || !free(lower) || !apart(upper, lower) ||
+            available.some(other => !apart(upper, other) || !apart(lower, other))) break;
+        available.push(upper, lower);
+      }
+    } else {
+      let deg = 0;
+      while (deg <= 90 && !free(slotAt(deg))) deg += 1;
+      for (; deg <= 90; deg += step) {
+        const slot = slotAt(deg);
+        if (!free(slot) || !available.every((other) => apart(slot, other))) break;
+        available.push(slot);
+      }
     }
     const first = available[0];
     if (first) {
@@ -214,9 +239,10 @@ export function computeIslandLayout(input: LayoutInput): IslandLayout {
   const findSlot = ({ width, height }: Size, preferred?: Rect, extraYs: readonly number[] = []): Rect | undefined => {
     if (preferred && free(preferred)) return preferred;
     const ys = [...extraYs];
+    if (side && arc) ys.push(bottom(arc.zone) + gap);
     for (let row = 0; row < LAYOUT.pillRows; row++) {
       // row 0 is the island's row; the others start below the island, however tall it is
-      const top = row === 0 ? safe.y : bottom(main) + gap + (row - 1) * (rowH + gap);
+      const top = row === 0 ? main.y : bottom(main) + gap + (row - 1) * (rowH + gap);
       ys.push(top + Math.max(0, Math.floor((rowH - height) / 2)));
     }
     for (const y of ys.sort((a, b) => a - b)) {
@@ -325,8 +351,9 @@ export function computeIslandLayout(input: LayoutInput): IslandLayout {
   const out = (r: Rect): Rect => ({ x: r.x / s, y: r.y / s, width: r.width / s, height: r.height / s });
   const region = (id: string, r: Rect): InteractiveRegion => ({ id, x: r.x / s, y: r.y / s, w: r.width / s, h: r.height / s, margin: hit / s });
 
-  const occupied = arc ? arc.available.slice(0, Math.max(1, entries - clamp(input.arc?.focusedIndex ?? 0, 0, entries - 1))) : [];
-  const firstSlot = arc?.available[0];
+  const occupied = side ? arc?.available ?? [] :
+    arc ? arc.available.slice(0, Math.max(1, entries - clamp(input.arc?.focusedIndex ?? 0, 0, entries - 1))) : [];
+  const firstSlot = side && arc && arc.available.length > 1 ? arc.available.at(-2) : arc?.available[0];
   const lastSlot = arc?.available.at(-1);
   const centre = (r: Rect) => `${(r.x + r.width / 2) / s} ${(r.y + r.height / 2) / s}`;
 

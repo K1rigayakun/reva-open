@@ -1582,8 +1582,7 @@ impl Drop for OwnWindow {
 /// never shown, so nothing on the user's desktop changes.
 #[test]
 fn plt_native_window_backend_reads_and_writes_one_real_window() -> anyhow::Result<()> {
-    // Showing any window in this process can change the hidden-window Z-order
-    // result even when tests run serially. Use a fresh process for this check.
+    // Keep this process's window order independent of other native probes.
     const CHILD: &str = "REVA_WINDOW_ROUNDTRIP_CHILD";
     if std::env::var_os(CHILD).is_none() {
         let test = "platform::windows::window::tests::plt_native_window_backend_reads_and_writes_one_real_window";
@@ -1609,12 +1608,33 @@ fn plt_native_window_backend_reads_and_writes_one_real_window() -> anyhow::Resul
     ensure!(facts.refusal == Some(TargetRefusal::Hidden) && !facts.topmost && !facts.minimized);
     ensure!(api.top_level()?.contains(&id));
 
-    api.set_topmost(id, true)?;
-    // Holds only while this test process has never shown a window; see the posted-undo
-    // test, which runs in its own process for that reason.
-    ensure!(api.facts(id)?.topmost);
-    api.set_topmost(id, false)?;
-    ensure!(!api.facts(id)?.topmost);
+    // A hidden popup can remain outside the visible Z order, even after
+    // SWP_SHOWWINDOW. Use a dedicated visible non-activating surface for this
+    // transition. The original hidden probe keeps its rejection and placement.
+    // SAFETY: a system class and constant strings, with no external owner.
+    let visible = OwnWindow(WindowId::from(unsafe {
+        CreateWindowExW(
+            WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            w!("STATIC"),
+            w!("reva-f06-topmost-probe"),
+            WS_POPUP | WS_VISIBLE,
+            40,
+            40,
+            1,
+            1,
+            None,
+            None,
+            None,
+            None,
+        )
+    }?));
+    ensure!(!api.facts(visible.0)?.topmost);
+    api.set_topmost(visible.0, true)?;
+    ensure!(api.facts(visible.0)?.topmost);
+    api.set_topmost(visible.0, false)?;
+    ensure!(!api.facts(visible.0)?.topmost);
+    drop(visible);
+    ensure!(api.facts(id)?.refusal == Some(TargetRefusal::Hidden));
 
     // R1 B5: every supported layering reads back exactly, color key included.
     for layering in [

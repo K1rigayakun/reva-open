@@ -118,7 +118,32 @@ def display_only(prompt, text):
     return bool(re.search(sensitive, " ".join((prompt + " " + text).split()), re.I))
 
 
-def answer(route, text, confirm, *, spoken=False):
+DOCUMENT_VIEWS = {
+    "text": "Tampilkan isi dokumen",
+    "summary": "Ringkas dokumen",
+    "table": "Tampilkan tabel dokumen",
+    "bars": "Tampilkan grafik batang dokumen",
+    "pie": "Tampilkan diagram lingkaran dokumen",
+    "diagram": "Tampilkan diagram dokumen",
+    "excel": "Jadikan dokumen Excel",
+}
+
+
+def document_view(parts):
+    calls = [p["functionCall"] for p in parts if "functionCall" in p]
+    if not calls:
+        return None
+    if len(calls) == 1 and isinstance(calls[0], dict):
+        call = calls[0]
+        args = call.get("args")
+        if (call.get("name") == "show_document" and isinstance(args, dict)
+                and set(args) == {"view"} and isinstance(args["view"], str)
+                and args["view"] in DOCUMENT_VIEWS):
+            return DOCUMENT_VIEWS[args["view"]]
+    raise UserError("Format tampilan tidak dikenali.")
+
+
+def answer(route, text, confirm, *, spoken=False, tools=False):
     if not text.strip() or len(text.encode("utf8")) > 24000:
         raise UserError("Isi pertanyaan hingga 24.000 byte.")
     instruction = (
@@ -144,8 +169,23 @@ def answer(route, text, confirm, *, spoken=False):
         body = {"contents": [{"parts": [{"text": text}]}],
                 "systemInstruction": {"parts": [{"text": instruction}]},
                 "generationConfig": {"maxOutputTokens": 1200}}
+        if tools:
+            # The model chooses a view only. No document bytes, file names from disk,
+            # paths, recipients or write operations are part of this tool.
+            body["tools"] = [{"functionDeclarations": [{
+                "name": "show_document",
+                "description": ("Show the user's local document on request. Use only for a request "
+                                "to inspect, summarize or visualize a file, or preview Excel. "
+                                "Never use to send, save or modify a file."),
+                "parameters": {"type": "object", "properties": {
+                    "view": {"type": "string", "enum": list(DOCUMENT_VIEWS)}
+                }, "required": ["view"]},
+            }]}]
         data = json.loads(send(route, body))
         content = data["candidates"][0]["content"]["parts"]
+        view = document_view(content) if tools else None
+        if view:
+            return view, "REVA_DOCUMENT"
         result = "".join(p.get("text", "") for p in content if not p.get("thought"))
     elif route == "DeepSeek":
         confirm("Kirim teks ke DeepSeek Flash menggunakan saldo DeepSeek?", text)

@@ -11,6 +11,8 @@
     "allow-request-permission",
     "allow-get-feature-status",
     "allow-voice-action",
+    "allow-island-tool",
+    "allow-note-window",
     "allow-api-keys"
   ]
 }

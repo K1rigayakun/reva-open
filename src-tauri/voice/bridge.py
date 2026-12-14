@@ -112,14 +112,10 @@ def run(job):
                            "Pemisahan pembicara dilakukan di komputer ini.",
                     parent=root, default=messagebox.NO):
                 raise UserError("Dibatalkan.")
-            notes = []
-            text = transcribe(sound, "meeting", lang, job["people"], True, notes.append)
-            result = "Groq · Periksa nama pembicara dan bagian perkiraan."
-            if notes and "gagal" in notes[-1]:
-                result = notes[-1]
-            elif not job["people"]:
-                result = "Groq · Tanpa pemisahan pembicara."
-            return reply(result, text)
+            notes = ["Groq · Transkrip tanpa label pembicara."]
+            text = transcribe(sound, "meeting", lang, job["people"], True,
+                              speaker_status=notes.append)
+            return reply(notes[-1], text)
         if op in ("speak", "read"):
             data, provider = synthesize(job["text"], voice_reference(lang), confirm)
             with sf.SoundFile(io.BytesIO(data)) as source:
@@ -133,13 +129,15 @@ def run(job):
                     out.writeframes(source.read(dtype="int16").tobytes())
             winsound.PlaySound(audio.getvalue(), winsound.SND_MEMORY | winsound.SND_NODEFAULT)
             return reply(provider + " · Selesai diputar.")
-        if op in ("answer", "gemini", "deepseek"):
+        if op in ("answer", "assistant", "gemini", "deepseek"):
             from calendar_id import date_answer
             local = date_answer(job["text"])
             if local:
                 return reply("Kalender Windows", local)
-        if op == "answer":
-            text, _ = answer("Gemini", job["text"], confirm, spoken=True)
+        if op in ("answer", "assistant"):
+            text, provider = answer("Gemini", job["text"], confirm, spoken=op=="answer", tools=True)
+            if provider == "REVA_DOCUMENT":
+                return reply(provider, text)
             from providers import display_only
             return reply("Tampilkan saja" if display_only(job["text"], text) else "Jawaban REVA", text)
         route = {"gemini": "Gemini", "deepseek": "DeepSeek"}[op]

@@ -326,7 +326,7 @@ fn ipc_001_measure_is_island_only() -> anyhow::Result<()> {
                 .context("command")
         })
         .collect::<anyhow::Result<Vec<_>>>()?;
-    ensure!(names.iter().copied().collect::<BTreeSet<_>>().len() == 12);
+    ensure!(names.iter().copied().collect::<BTreeSet<_>>().len() == 17);
     ensure!(
         names
             == [
@@ -341,6 +341,11 @@ fn ipc_001_measure_is_island_only() -> anyhow::Result<()> {
                 "get_feature_status",
                 "open_settings_window",
                 "voice_action",
+                "island_tool",
+                "island_days",
+                "island_tint",
+                "island_microphone",
+                "note_window",
                 "api_keys",
             ]
     );
@@ -357,6 +362,9 @@ fn ipc_001_measure_is_island_only() -> anyhow::Result<()> {
             "allow-request-permission",
             "allow-get-feature-status",
             "allow-open-settings-window",
+            "allow-island-days",
+            "allow-island-tint",
+            "allow-island-microphone",
         ],
     )?;
     grants(
@@ -368,10 +376,30 @@ fn ipc_001_measure_is_island_only() -> anyhow::Result<()> {
             "allow-update-setting",
             "allow-request-permission",
             "allow-voice-action",
+            "allow-island-tool",
+            "allow-note-window",
             "allow-api-keys",
             "allow-get-feature-status",
         ],
     )?;
+    Ok(())
+}
+
+#[test]
+fn paper_has_only_note_commands_and_event_subscriptions() -> anyhow::Result<()> {
+    let paper: Value = serde_json::from_str(include_str!("../../capabilities/paper.json"))?;
+    ensure!(at(&paper, "/windows")? == &json!(["paper-*"]));
+    let entries = list(&paper, "/permissions")?;
+    let expected = [
+        "core:event:allow-listen",
+        "core:event:allow-unlisten",
+        "allow-island-tool",
+        "allow-note-window",
+    ];
+    ensure!(entries.len() == expected.len());
+    for grant in expected {
+        ensure!(entries.contains(&json!(grant)), "missing grant {grant}");
+    }
     Ok(())
 }
 

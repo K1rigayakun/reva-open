@@ -89,7 +89,7 @@ pub(super) fn route(request: &mut Request) -> Result<(), &'static str> {
     let (op, text) = match request.op {
         Op::Note => (Op::SaveNote, request.text.trim()),
         Op::Journal => (Op::Journal, request.text.trim()),
-        Op::Answer | Op::Gemini | Op::Deepseek => {
+        Op::Answer | Op::Assistant | Op::Gemini | Op::Deepseek => {
             let Some(intent) = classify(&request.text) else {
                 return Ok(());
             };

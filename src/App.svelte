@@ -1,7 +1,9 @@
 <script lang="ts">
   import { isTauri } from '@tauri-apps/api/core';
   import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
-  import VoiceDesk from './lib/voice/VoiceDesk.svelte';
+  import Island from './lib/island/Island.svelte';
+  import Workspace from './lib/island/Workspace.svelte';
+  import Notes from './lib/island/Notes.svelte';
   import Transcript from './lib/voice/Transcript.svelte';
   import VoiceBar from './lib/voice/VoiceBar.svelte';
 
@@ -40,9 +42,13 @@
 {#if mounted && !bridgeError && windowLabel === 'transcript'}
   <Transcript />
 {:else if mounted && !bridgeError && windowLabel === 'settings'}
-  <VoiceDesk />
-{:else if mounted && !bridgeError && (hostMode === 'browser-dev' || windowLabel === 'island')}
-  <VoiceBar native={hostMode === 'tauri-webview2'} {pingCount} ping={handlePing} />
+  <Workspace />
+{:else if mounted && !bridgeError && windowLabel.startsWith('paper-')}
+  <Notes floatingId={windowLabel.slice(6)} />
+{:else if mounted && !bridgeError && windowLabel === 'island'}
+  <Island />
+{:else if mounted && !bridgeError && hostMode === 'browser-dev'}
+  <VoiceBar native={false} {pingCount} ping={handlePing} />
 {:else}
 <main class="scaffold-viewport" aria-label="Reva frontend scaffold">
   <section

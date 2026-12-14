@@ -18,8 +18,8 @@
       {
         "label": "island",
         "title": "Reva",
-        "width": 880,
-        "height": 64,
+        "width": 1120,
+        "height": 510,
         "transparent": true,
         "decorations": false,
         "shadow": false,

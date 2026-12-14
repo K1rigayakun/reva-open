@@ -152,7 +152,7 @@ export interface CommandMap {
   update_setting: [{ change: SettingChange }, SettingsSnapshot];
   request_permission: [{ featureId: number; permission: PermissionKind }, PermissionStatus];
   get_feature_status: [undefined, FeatureStatusView[]];
-  open_settings_window: [undefined, null];
+  open_settings_window: [{ page?: 'ask' | 'today' | 'notes' | 'voice' | 'settings' }, null];
 }
 
 type CommandArgs<K extends keyof CommandMap> = CommandMap[K][0] extends undefined ? [] : [args: CommandMap[K][0]];

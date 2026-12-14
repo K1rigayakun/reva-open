@@ -2,16 +2,23 @@
   import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
   import { invoke } from '@tauri-apps/api/core';
   import { onMount, tick } from 'svelte';
+  import Icon from './IslandIcon.svelte';
   import { attachBar } from './bar-host';
   import { observeTeardown } from './bar-lifecycle';
   import { createMeeting, SAMPLE, PEOPLE, DAYS, TIMES, type Receipt } from './meeting';
   import { browserAudio, createLocalAudio, type VoicePhase } from './local-audio';
 
   let { native, pingCount, ping }: { native: boolean; pingCount: number; ping: () => void } = $props();
-  async function openDesk() {
+  type DeskPage = 'ask' | 'today' | 'notes' | 'voice' | 'settings';
+  const tabs = [
+    ['ask','Tanya REVA','ask'], ['today','Hari ini','today'], ['notes','Catatan','notes'],
+    ['voice','Suara','mic'], ['settings','Pengaturan','gear']
+  ] as const;
+  let openPage = $state<DeskPage | ''>('');
+  async function openDesk(target: DeskPage) {
     if (!can()) return;
-    try { await invoke('open_settings_window'); }
-    catch { notice = 'Asisten belum bisa dibuka.'; }
+    try { await invoke('open_settings_window', {page:target}); }
+    catch { indicate('Asisten belum bisa dibuka.'); }
   }
   let shortcutHint = $state('Alt + R + V');
   let folded = $state(false);
@@ -19,33 +26,46 @@
   let armed = $state(false);
   let listening = $state(false);
   let activeUntil = 0;
-  let overAt = performance.now();
-  let edgeAt = 0;
+  let previous: PointerState | undefined;
+  let hoverTimer: ReturnType<typeof setTimeout> | undefined;
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
   let reply = $state('');
   let replyTimer: ReturnType<typeof setTimeout>;
   type PointerState = { zone: 'edge' | 'near' | 'over' | 'far'; covered: boolean };
   function expand() {
+    clearTimeout(hoverTimer); hoverTimer = undefined;
+    clearTimeout(idleTimer); idleTimer = undefined;
     if (!folded) return;
     folded = false;
     host?.fold(false);
-    overAt = performance.now();
   }
-  function proximity({zone, covered}: PointerState) {
+  function proximity(pointerState: PointerState) {
+    const {zone, covered} = pointerState;
     const now = performance.now();
     const avoidTabs = covered && localStorage.getItem('reva.avoidTabs') !== 'off';
     hidden = avoidTabs || localStorage.getItem('reva.idle') === 'hide';
-    if (zone !== 'edge') edgeAt = 0;
-    else if (!edgeAt) edgeAt = now;
-    if (page !== 'home' || busy || listening || activeUntil > now) { expand(); return; }
+    if (previous?.covered !== covered || previous.zone !== zone) {
+      clearTimeout(idleTimer); idleTimer = undefined;
+      clearTimeout(hoverTimer); hoverTimer = undefined;
+    }
+    previous = pointerState;
+    if (openPage || page !== 'home' || busy || listening || activeUntil > now) { expand(); return; }
     if (folded) {
-      if ((!hidden && (zone === 'near' || zone === 'edge')) ||
-          (edgeAt && now - edgeAt > 250)) expand();
+      if (!hidden && (zone === 'near' || zone === 'edge')) expand();
+      else if (zone === 'edge' && hoverTimer === undefined) {
+        hoverTimer = setTimeout(() => { if (previous?.zone === 'edge' && !destroyed) expand(); }, 165);
+      }
       return;
     }
-    if (zone !== 'far') overAt = now;
-    if (ready && now - overAt > (avoidTabs ? 450 : 1850)) {
-      folded = true;
-      host?.fold(true);
+    if (zone === 'far' && ready && idleTimer === undefined) {
+      idleTimer = setTimeout(() => {
+        idleTimer = undefined;
+        if (!destroyed && previous?.zone === 'far' && page === 'home' && !openPage &&
+            !busy && !listening && performance.now() >= activeUntil && ready) {
+          folded = true;
+          host?.fold(true);
+        }
+      }, avoidTabs ? 300 : 1600);
     }
   }
   function indicate(message: string) {
@@ -198,7 +218,18 @@
     audio = createLocalAudio(browserAudio(), updateAudio, () => can() && (pointer === undefined || ownsCapture()));
     host = attachBar(rail, native, (value, message) => { ready = value; notice = message; }, suspend);
     const win = native ? getCurrentWebviewWindow() : null;
+    if (win) window.addEventListener('storage', event => {
+      if (event.key === 'reva.section' && openPage && tabs.some(([id]) => id === event.newValue))
+        openPage = event.newValue as DeskPage;
+      if (previous && (event.key === 'reva.avoidTabs' || event.key === 'reva.idle')) proximity(previous);
+    }, { signal: buttons.signal });
     const subscriptions = win ? [
+      win.listen<DeskPage | ''>('assistant:open', e => {
+        if (destroyed) return;
+        openPage = e.payload;
+        if (openPage) expand();
+        else if (previous) proximity(previous);
+      }),
       win.listen<string>('voice:state', e => { if (!destroyed) indicate(e.payload); }),
       win.listen<boolean>('voice:armed', e => { armed = e.payload; }),
       win.listen<PointerState>('voice:proximity', e => { if (!destroyed) proximity(e.payload); }),
@@ -213,6 +244,7 @@
     ] : [];
     const expiry = setInterval(() => { if (desk.expire()) { silence(); refresh(); if (page === 'preview') show('answer'); } }, 250);
     return () => {
+      clearTimeout(idleTimer); clearTimeout(hoverTimer);
       clearTimeout(replyTimer);
       for (const sub of subscriptions) void sub.then(off => off());
       destroyed = true; clearInterval(expiry); buttons.abort(); detach();
@@ -228,11 +260,12 @@
   </div>
 {/if}
 <div bind:this={rail} inert class="rail" class:folded class:listening data-region-id="main" data-testid="reva-scaffold-shell" data-mounted="true" data-host-mode={native ? 'tauri-webview2' : 'browser-dev'}>
-  <div class="surface">
+  <div class="surface" class:desktop={native}>
   {#if ready}
     {@const state = model}
     {#if blocked}<strong role="alert">Status audio belum pasti</strong>{/if}
-    {#if page === 'home'}
+    {#if page === 'home' || (native && listening)}
+      {#if native}<span class="brand" aria-hidden="true"><i></i><i></i><i></i><i></i></span>{/if}
       <strong>REVA</strong>
       {#if native}
         {#if listening}
@@ -240,10 +273,16 @@
           <span class="grow" role="status">Mendengarkan…</span>
           <span class="sub">Esc · Batal</span>
         {:else}
-          <span class="sub">{armed ? 'Hey Reva aktif' : 'ASISTEN'}</span>
-          <span class="grow" role="status" title={shortcutHint}>{reply || shortcutHint}</span>
-          <button type="button" onclick={() => show('command')}>Simulasi rapat</button>
-          <button type="button" class="primary" onclick={openDesk}>Buka asisten</button>
+          <span class="grow" role="status" title={shortcutHint}>
+            {reply || (armed && shortcutHint === 'Alt + R + V' ? 'Hey Reva aktif' : shortcutHint)}
+          </span>
+          {#each tabs as [id, label, icon] (id)}
+            <button type="button" aria-label={label} title={label} class="tab"
+              class:selected={openPage === id || (!openPage && id === 'ask')}
+              aria-expanded={openPage === id} onclick={() => openDesk(id)}>
+              <Icon name={icon} size={16}/>{#if id !== 'settings'}<span>{label}</span>{/if}
+            </button>
+          {/each}
         {/if}
       {:else}
       <span class="sub">SYS-1B-UI</span>
@@ -390,6 +429,17 @@
   .rail { clip-path: inset(0); position: fixed; top: 8px; left: 8px; width: min(760px, 95vw); height: 32px; padding: 0; border: 0; border-radius: 0; overflow: visible; pointer-events: none; box-sizing: border-box; }
   .surface { width: 100%; height: 100%; display: flex; align-items: center; gap: 5px; padding: 2px 7px; box-sizing: border-box; overflow: hidden; color: var(--text-primary, #f4faf8); background: #162729; border: 1px solid #54716c; border-radius: 18px; font: 12px/1.25 system-ui, sans-serif; white-space: nowrap; }
   .surface > * { flex-shrink: 0; }
+  .desktop {background:#0c2523;border-color:#2b5549;gap:7px;padding:2px 6px 2px 15px;font:13px/1.2 'Segoe UI',sans-serif}
+  .desktop strong {letter-spacing:.5px;font-size:14px}
+  .desktop .grow {margin-inline:8px;color:#c5dad4;white-space:nowrap}
+  .brand {display:flex;align-items:end;gap:2px;height:15px}
+  .brand i {border-radius:8px;width:3px;background:#a1f6d2;height:5px}
+  .brand i:nth-child(2){height:8px}.brand i:nth-child(3){height:12px}.brand i:nth-child(4){height:15px}
+  .desktop .tab {display:flex;align-items:center;gap:7px;height:27px;padding:0 12px;background:transparent;color:#eef8f4;border:0;border-radius:20px;font-weight:530;transition:background .2s}
+  .desktop .tab:hover {background:#244842}
+  .desktop .tab.selected {background:#a0f5d1;color:#082a20}
+  @media(max-width:710px){.desktop .tab span{display:none}.desktop .tab{padding:0 8px}}
+  @media(max-width:425px){.desktop .grow,.desktop .brand{display:none}.desktop{justify-content:space-between;gap:1px;padding:2px 6px}.desktop .tab{padding:0 4px}}
   .rail .grow { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .rail .track { display: flex; align-items: center; flex: 1 1 0; min-width: 0; height: 100%; gap: 5px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior: contain; }
   .track::-webkit-scrollbar { display: none; }

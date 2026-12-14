@@ -1,0 +1,6 @@
+{
+  "identifier": "paper",
+  "description": "One detached note. The host checks the UUID and restricts operations to this note.",
+  "windows": ["paper-*"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten", "allow-note-window", "allow-island-tool"]
+}

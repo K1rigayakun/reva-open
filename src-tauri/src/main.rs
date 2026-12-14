@@ -8,6 +8,7 @@ mod commands;
 mod domain;
 mod error;
 mod events;
+mod island_tools;
 mod platform;
 mod policy;
 mod registry;
@@ -16,8 +17,29 @@ mod voice;
 
 use anyhow::Context as _;
 use platform::windows::poc;
+use std::os::windows::io::{FromRawHandle, OwnedHandle};
+use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
+use windows::Win32::System::Threading::CreateMutexW;
+use windows::core::w;
+
+// All copies in this Windows session share the island and its microphone shortcut.
+// Hold the kernel handle until shutdown. No lock file is left behind after a crash.
+fn claim_island() -> anyhow::Result<Option<OwnedHandle>> {
+    // SAFETY: The name is static and null-terminated. No custom security attributes
+    // or initial ownership. Read last error before any other Win32 calls.
+    let handle = unsafe { CreateMutexW(None, false, w!("Local\\REVA.Island.Desktop")) }
+        .context("failed to reserve the REVA island")?;
+    // SAFETY: This thread has just completed CreateMutexW successfully.
+    let already_running = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
+    // SAFETY: CreateMutexW returned a valid, owned handle, released once by Drop.
+    let guard = unsafe { OwnedHandle::from_raw_handle(handle.0) };
+    Ok((!already_running).then_some(guard))
+}
 
 fn main() -> anyhow::Result<()> {
+    let Some(_instance) = claim_island()? else {
+        return Ok(());
+    };
     // Fail closed: a registry that breaks a locked invariant never reaches the dispatcher.
     let registry = registry::Registry::load_embedded()
         .context("the embedded feature registry failed validation")?;
@@ -54,6 +76,11 @@ fn main() -> anyhow::Result<()> {
             commands::get_feature_status,
             commands::open_settings_window,
             voice::voice_action,
+            island_tools::island_tool,
+            island_tools::island_days,
+            island_tools::island_tint,
+            voice::shortcut::island_microphone,
+            island_tools::note_window,
             api_keys::api_keys
         ])
         .build(tauri::generate_context!())

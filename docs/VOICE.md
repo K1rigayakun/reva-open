@@ -2,6 +2,14 @@
 
 Use the Windows desktop build. The browser contains an offline demonstration. The assistant uses the real local adapter and credentials only in Tauri. This is a developer build. Keep the checkout and the trusted interpreter at their original locations. Changes to the Python scripts take effect on the next request.
 
+Meeting recordings default to automatic speaker separation on this device. The
+input is a mono mix. The local model estimates voices, not participant names or
+attendance. Counts and labels can be wrong, especially for overlapping or brief
+turns. The optional correction applies to one successful transcription. A count
+of -1 selects automatic detection, 0 disables labels, and 1–12 requests a count.
+Microphone commands never run speaker separation. If local separation is
+unavailable, the transcript is still returned without labels.
+
 ## Prepare the runtime
 
 Use 64-bit Python 3.13 with Tk, a working default input device and audio output. In PowerShell at the repository root, select your Python installation before compiling. Use the actual interpreter rather than an application alias or launcher.
@@ -40,7 +48,7 @@ Only download assets you have permission to use. Put the following under the loc
 | Wake phrase | [GigaSpeech KWS archive](https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2) | `f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a` |
 | Segmentation | [Pyannote segmentation archive](https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2) | `24615ee884c897d9d2ba09bb4d30da6bb1b15e685065962db5b02e76e4996488` |
 | Two speakers | [ERes2Net](https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx) | `f1ee61be04000b50392a63442e5dd9feaea7e81dded494d3647cf1c3d88a1498` |
-| Three or more | [WeSpeaker](https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_resnet34_LM.onnx) | `ce2c5db3fb2c438f1d58de35577c951bc27ea0d41ef74968de4a480a1a59e39b` |
+| Automatic or three or more | [WeSpeaker](https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_resnet34_LM.onnx) | `ce2c5db3fb2c438f1d58de35577c951bc27ea0d41ef74968de4a480a1a59e39b` |
 
 ## Use the desktop app
 

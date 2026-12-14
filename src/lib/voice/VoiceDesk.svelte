@@ -1,4 +1,5 @@
 <script lang="ts">
+  import IslandIcon from './IslandIcon.svelte';
   import { onMount } from 'svelte';
   import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
   import { invoke } from '@tauri-apps/api/core';
@@ -7,10 +8,10 @@
   type Job = 'record' | 'meeting' | 'speak' | 'gemini' | 'deepseek' | 'journal' | 'note';
   type Result = { message: string; text: string | null };
   const scopes = [
-    ['network', 'Jaringan', 'Menghubungi penyedia yang kamu pilih.'],
-    ['local_model_runtime', 'Model lokal', 'Memisahkan pembicara dengan CPU.'],
-    ['microphone', 'Mikrofon', 'Rekam lewat pintasan atau kata panggil.'],
-    ['windows_system_control', 'Kontrol Windows', 'Mode aman memeriksa proses aktif.'],
+    ['network', 'Jaringan', 'Hubungi penyedia pilihanmu.'],
+    ['local_model_runtime', 'Model lokal', 'Pisahkan pembicara di laptop.'],
+    ['microphone', 'Mikrofon', 'Pintasan dan kata panggil.'],
+    ['windows_system_control', 'Kontrol Windows', 'Periksa proses untuk mode aman.'],
   ] as const;
   const features = [[61, 'Rekam dan transkrip'], [49, 'Tanya AI'], [54, 'Bacakan teks']] as const;
   const errors: Record<string, string> = {
@@ -20,14 +21,33 @@
     'dispatch/service-unavailable': 'Layanan belum siap. Coba lagi sebentar.',
   };
   let settings = $state<Settings>({ grantedPermissions: [], enabledFeatureIds: [] });
-  let configuring = $state(true);
+  let { startInVoice=false }: { startInVoice?:boolean } = $props();
+  const pages = [
+    ['display','Tampilan','gear'], ['permissions','Izin sesi','check'], ['keys','Kunci API','key'], ['speech','Suara','mic']
+  ] as const;
+  type Section = typeof pages[number][0];
+  let tab=$state<Section>('display');
+  let look=$state(localStorage.getItem('reva.look') || 'glass');
+  let tint=$state(localStorage.getItem('reva.tint') || '#352b50');
+  const palettes=[['#282934','Grafit'],['#352b50','Ungu'],['#193450','Biru'],['#4b2536','Mawar'],['#4b3826','Karamel']];
+  function applyLook(v:string){
+    look=v; localStorage.setItem('reva.look',v);
+  }
+  function select(next:Section) {
+    if(tab===next)return;
+    message='';
+    tab=next;
+    keyOpen=next==='keys';
+    clearTimeout(statusRetry);keyRows=[];keyMessage='';
+    if(keyOpen&&keysAllowed)void keys();
+  }
   let changing = $state(false);
   let job = $state<Job | null>(null);
   let language = $state('id');
-  let people = $state(2);
+  let people = $state(-1);
   let draft = $state('');
   let output = $state('');
-  let message = $state('Pilih izin dan fitur yang kamu butuhkan untuk sesi ini.');
+  let message = $state('');
   let bytes = $derived(new TextEncoder().encode(draft).length);
   let compactMode = $state(localStorage.getItem('reva.idle') === 'hide' ? 'hide' : 'small');
   let avoidTabs = $state(localStorage.getItem('reva.avoidTabs') !== 'off');
@@ -135,7 +155,7 @@
       message = 'Periksa izin yang belum aktif.';
       return;
     }
-    configuring = false;
+    select('speech');
     cooldown = true;
     message = 'Menunggu pemeriksaan mode aman Windows…';
     timer = setTimeout(() => {
@@ -145,6 +165,7 @@
   }
 
   onMount(() => {
+    if(startInVoice) tab='speech';
     void wake('status');
     const current = getCurrentWebviewWindow();
     const listeners = [
@@ -154,10 +175,7 @@
     ];
     invoke<Settings>('get_settings_snapshot').then(value => {
       settings = value;
-      if (features.some(([id]) => ready(id))) {
-        configuring = false;
-        message = 'Siap membantu.';
-      }
+
     }).catch(() => { message = 'Pengaturan tidak dapat dibaca.'; });
     return () => { clearTimeout(timer); clearTimeout(statusRetry); for (const item of listeners) void item.then(off => off()); };
   });
@@ -176,10 +194,11 @@
     job = op;
     message = op === 'record' ? 'Membuka mikrofon…' : 'Sedang memproses…';
     try {
-      const request = { op, lang: language, people,
+      const request = { op, lang: language, people: op === 'meeting' ? people : 0,
         text: op === 'note' ? category + ': ' + journalText : op === 'journal' ? journalText :
           op === 'record' || op === 'meeting' ? '' : draft };
       const result = await invoke<Result>('voice_action', { request });
+      if (op === 'meeting' && result.text) people = -1;
       message = result.message;
       if (op === 'note' && result.message.endsWith('tersimpan di laptop.')) journalText = '';
       if (op === 'journal' || result.message === 'Catatan lokal') journalResult = result.text ?? '';
@@ -196,19 +215,17 @@
 </script>
 
 <main>
-  <header>
-    <div class="logo" aria-hidden="true">{#each [8,16,23,13,7] as height (height)}<i style:height={height + 'px'}></i>{/each}</div>
-    <h1>REVA</h1><span class="tag">Asisten pribadi</span>
-    <button class="last" aria-expanded={keyOpen} aria-controls="api-keys" onclick={() => keyOpen = !keyOpen}>Kunci API</button>
-    <button onclick={() => configuring = !configuring} aria-expanded={configuring}>
-      {configuring ? 'Kembali ke asisten' : 'Izin sesi'}
-    </button>
-  </header>
-  <details id="api-keys" bind:open={keyOpen} ontoggle={event => {
-    if (!event.currentTarget.open) { clearTimeout(statusRetry); keyRows = []; keyMessage = ''; }
-    else if (keysAllowed) void keys();
-  }}>
-    <summary>Kunci API · Perangkat ini</summary>
+  <nav aria-label="Bagian pengaturan">
+    {#each pages as [id,title,icon] (id)}
+      <button aria-current={tab===id?'page':undefined} onclick={()=>select(id)}>
+        <IslandIcon name={icon} size={18}/>{title}
+      </button>
+    {/each}
+  </nav>
+  {#key tab}
+  <div class="scroll">
+  {#if tab==='keys'}
+    <h2>Kunci API</h2>
     <p>Kunci yang sudah disimpan di akun Windows ini tetap bisa dipakai. REVA tidak menampilkan atau menyalin kembali kunci. Tempel kunci hanya di kolom rahasia, jangan di percakapan.</p>
     {#if !keysAllowed}
       <p>Pengelola perlu izin penyimpanan lokal, jaringan dan kontrol Windows. Izin berlaku untuk fitur terkait selama sesi. Menyimpan kunci tidak menghubungi penyedia.</p>
@@ -240,9 +257,34 @@
       }}>Cabut izin penyimpanan lokal</button>
     {/if}
     {#if keyMessage}<p role="status">{keyMessage}</p>{/if}
-  </details>
-  <details>
-    <summary>Tampilan Dynamic Island</summary>
+
+  {:else if tab==='display'}
+    <h2>Tampilan</h2>
+    <div class="looks">
+      {#each [['glass','Kaca'],['adaptive','Bunglon'],['fixed','Warna tetap']] as [id,label] (id)}
+        <button aria-pressed={look===id} onclick={()=>applyLook(id)}>
+          <span class="sample {id}" style:--ink={tint}><i></i></span>{label}
+        </button>
+      {/each}
+    </div>
+    {#if look==='fixed'}
+      <div class="controls palette">
+        {#each palettes as [hex,label] (hex)}
+          <button title={label} aria-label={label} aria-pressed={tint===hex} style:background={hex} onclick={()=>{tint=hex;localStorage.setItem('reva.tint',hex)}}></button>
+        {/each}
+      </div>
+    {:else if look==='adaptive'}
+      <label class="row"><input type="checkbox" disabled={changing}
+        checked={enabled(219)&&permitted('screen_capture_or_display_sampling')}
+        onchange={async e=>{
+          const allow=e.currentTarget.checked;
+          if(allow&&!enabled(219))await update({kind:'feature-enabled',featureId:219,enabled:true});
+          await update({kind:'permission-consent',permission:'screen_capture_or_display_sampling',granted:allow});
+        }}/>
+        <span>Izinkan sampel warna layar<small>Hanya saat kapsul dibuka. Tanpa izin, REVA memakai warna tema.</small></span>
+      </label>
+    {/if}
+    <h3>Perilaku kapsul</h3>
     <div class="controls">
       <label>Saat diam
         <select value={compactMode} onchange={e => {
@@ -257,10 +299,10 @@
       }}/>Otomatis hindari baris tab</label>
     </div>
     <small>Arahkan kursor ke tengah tepi atas untuk membuka bilah. REVA memperkirakan posisi tab dari jenis dan letak jendela aktif.</small>
-  </details>
-  {#if configuring}
+
+  {:else if tab==='permissions'}
     <h2>Izin sesi</h2>
-    <p>Izin ini berlaku untuk fitur REVA lain yang memerlukannya, sampai aplikasi ditutup. Mencabut izin menghentikan fitur terkait.</p>
+    <p>Berlaku sampai REVA ditutup. Mematikan izin menghentikan fitur terkait.</p>
     <div class="permissions">
       <section>
         <h3>Akses perangkat</h3>
@@ -271,6 +313,10 @@
             <span>{label}<small>{description}</small></span>
           </label>
         {/each}
+        <label class="row">
+          <input type="checkbox" disabled={changing} checked={permitted('local_files_or_storage')} onchange={e=>update({kind:'permission-consent',permission:'local_files_or_storage',granted:e.currentTarget.checked})}/>
+          <span>Berkas lokal<small>Dokumen dan catatan tempel.</small></span>
+        </label>
       </section>
       <section>
         <h3>Fitur</h3>
@@ -278,17 +324,20 @@
           <label class="row">
             <input type="checkbox" disabled={changing} checked={enabled(id)}
               onchange={(e) => update({kind:'feature-enabled',featureId:id,enabled:e.currentTarget.checked})} />
-            <span>{name}<small>{id === 49 ? 'Jaringan dan model lokal' : 'Jaringan, model lokal dan mikrofon'}</small></span>
+            <span>{name}<small>{id === 49 ? 'Jaringan dan model lokal' : 'Jaringan, model lokal, mikrofon'}</small></span>
           </label>
         {/each}
-        <p>Kontrol Windows membantu mode aman memeriksa kapan fitur boleh dipakai. Cadangan yang memakai saldo OpenRouter tetap memerlukan izin.</p>
+        <label class="row">
+          <input type="checkbox" disabled={changing} checked={enabled(211)} onchange={e=>update({kind:'feature-enabled',featureId:211,enabled:e.currentTarget.checked})}/>
+          <span>Catatan tempel<small>Perlu berkas lokal.</small></span>
+        </label>
       </section>
     </div>
-    <p>Alt + R + V memulai perintah. Groq menyalin suara, Gemini menjawab dan Fish membacakan hasilnya. Kata panggil dinyalakan terpisah. Jika kuota Fish habis, REVA meminta izin sebelum mengirim naskah dan ID suara ke OpenRouter.</p>
-    <button class="primary" disabled={changing} onclick={setup}>Izinkan semua di atas untuk sesi ini</button>
-    <button disabled={changing} onclick={() => configuring = false}>Pakai pilihan saya</button>
+
+    <p>Akses suara mencakup jaringan, model lokal, mikrofon dan kontrol Windows. Hey Reva diaktifkan terpisah.</p>
+    <button class="primary" disabled={changing} onclick={setup}>Izinkan akses suara untuk sesi ini</button>
   {:else}
-    <h2>Apa yang bisa kubantu?</h2>
+    <h2>Suara dan transkrip</h2>
     <div class="controls">
       <strong>Alt + R + V</strong>
       <span>Perintah suara · Indonesia</span>
@@ -301,16 +350,22 @@
     <section class="controls">
       <label>Bahasa <select bind:value={language} disabled={!!job}>
         <option value="id">Indonesia</option><option value="en">Inggris</option></select></label>
-      <label>Pembicara <select bind:value={people} disabled={!!job}>
-        <option value={0}>Tanpa label</option>
-        {#each Array.from({length:12},(_,i)=>i+1) as number (number)}
-          <option value={number}>{number} orang</option>
-        {/each}
-      </select></label>
       <button class="last" disabled={!!job || !ready(61)} onclick={() => processInput('record')}>Rekam 6 detik · Groq</button>
-      <button class="primary" disabled={!!job || !ready(61)} onclick={() => processInput('meeting')}>Pilih rekaman</button>
+      <button class="primary" disabled={!!job || !ready(61)} onclick={() => processInput('meeting')}>Pilih rekaman rapat</button>
     </section>
-    <p>Groq mengubah suara menjadi teks. Komputer ini memperkirakan siapa yang bicara. Periksa label sebelum memakai hasilnya.</p>
+    <p>Groq membuat transkrip. REVA membedakan suara secara otomatis di laptop. Label pembicara merupakan perkiraan.</p>
+    <details>
+      <summary>{people === -1 ? 'Koreksi pemisahan suara' : people === 0 ? 'Rekaman berikutnya tanpa label' : `Rekaman berikutnya · ${people} pembicara`}</summary>
+      <label>Untuk satu rekaman rapat
+        <select bind:value={people} disabled={!!job}>
+          <option value={-1}>Deteksi otomatis</option>
+          <option value={0}>Tanpa label</option>
+          {#each Array.from({ length: 12 }, (_, i) => i + 1) as number (number)}
+            <option value={number}>{number} pembicara</option>
+          {/each}
+        </select>
+      </label>
+    </details>
     <details open={!!journalResult}>
       <summary>Catatan pribadi</summary>
       <p>Disimpan di akun Windows ini. Gunakan #topik untuk menghubungkan entri. Pencarian juga menerima “keputusan hari ini” atau “kemarin”.</p>
@@ -347,49 +402,81 @@
       </section>
     {/if}
   {/if}
-  <footer role="status">
-    <span>{message}</span>
-    {#if job}<button class="last" onclick={cancel}>Hentikan</button>{/if}
-  </footer>
-</main>
 
+  </div>
+  {/key}
+  {#if message||job}
+    <footer role="status">
+      <span>{message}</span>
+      {#if job}<button class="last" onclick={cancel}>Hentikan</button>{/if}
+    </footer>
+  {/if}
+</main>
 <style>
-  main {height:100%;overflow:auto;padding:23px clamp(22px,4vw,50px);color-scheme:light;
-    background:#f5f7f6;color:#15332e;font:14px/1.45 'Segoe UI Variable','Segoe UI',sans-serif}
-  header,.controls,footer {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-  header {padding-bottom:17px;border-bottom:1px solid #dce5e1}
-  .logo {display:flex;align-items:center;justify-content:center;gap:3px;background:#106956;width:39px;height:39px;border-radius:14px}
-  i {width:3px;border-radius:3px;background:#e6fff6}
-  h1 {font-size:18px;letter-spacing:1.6px;margin:0}
-  .tag,small,p {color:#526c66}
-  h2 {margin:22px 0 14px;font-size:26px;font-weight:620;letter-spacing:-.6px}
-  h3 {font-size:16px;margin:0 0 10px}
-  button,select {font:inherit;font-weight:550;border:1px solid #c7d8d2;color:#1a453e;
-    background:#fff;border-radius:10px;padding:9px 13px;cursor:pointer}
-  select {padding:7px;margin-left:3px}
-  .primary {color:white;background:#116955;border-color:#116955}
-  button:hover:enabled {box-shadow:0 2px 6px #14382a22;border-color:#126b59}
-  button:disabled {opacity:.52;cursor:default}
-  .last {margin-left:auto}
-  p {font-size:13px;margin:10px 0 18px}
-  .permissions {display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:18px 0}
-  .permissions section,.editor {border:1px solid #dce5df;background:white;border-radius:18px;padding:19px}
-  .row {display:flex;gap:9px;padding:11px 0;cursor:pointer;font-weight:600}
-  input {width:17px;height:17px;accent-color:#116955}
-  details {margin:14px 0;padding:14px 16px;background:white;border:1px solid #dce5df;border-radius:16px}
-  summary {cursor:pointer;font-weight:600}
-  .key-list {display:grid;grid-template-columns:repeat(auto-fit,minmax(225px,1fr));gap:9px;margin-bottom:14px}
-  .key-list div {display:grid;grid-template-columns:1fr auto;gap:3px 8px;align-items:center;padding:12px;background:#f3f7f5;border-radius:12px}
-  .key-list button {grid-column:2;grid-row:1/3;padding:6px 10px}
-  .key-list .stored {color:#0a6852;font-weight:600}
-  details[open] summary {margin-bottom:12px}
-  .note {flex:1;min-width:160px;border-radius:10px;padding:0 12px;border:1px solid #c7d8d2;height:38px;font:inherit;color:inherit}
-  small {display:block;font-size:12px;font-weight:400}
-  .editor label {font-size:15px;font-weight:600}
-  .editor small {float:right}
-  textarea,pre {width:100%;user-select:text;white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.5 'Segoe UI',sans-serif;color:inherit}
-  textarea {border:0;resize:vertical;margin:9px 0;min-height:76px;padding:6px;background:white}
-  pre {max-height:210px;overflow:auto}
-  footer {position:sticky;bottom:0;background:#e0f0e9;color:#154f40;padding:13px 17px;border-radius:12px;margin:17px 0 0}
-  .result button {margin-right:8px}
+  main{height:100%;display:grid;grid-template-columns:165px minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;gap:0 18px;color:#f9f8ff;line-height:1.42}
+  nav{grid-area:1/1;min-height:0;overflow-y:auto;scrollbar-width:thin;display:flex;flex-direction:column;gap:5px;border-right:1px solid #ffffff24;padding:2px 15px 0 0}
+  nav button{gap:11px;justify-content:flex-start;text-align:left;color:#d6d6e3;min-height:42px;background:none;font-size:14px}
+  nav button[aria-current=page]{background:#d7b7ff2b;color:#ecd9ff;font-weight:600}
+  .scroll{grid-area:1/2;min-width:0;min-height:0;overflow:auto;overflow-wrap:anywhere;scrollbar-width:thin;padding:4px 12px 16px 0;scrollbar-color:#ffffff40 transparent}
+  h2,h3{font-weight:600;letter-spacing:-.35px;margin:0 0 10px}
+  h2{font-size:19px}
+  h3{font-size:15px}
+  p{color:#d0d0dc;font-size:13px;margin:6px 0 15px}
+  small{display:block;font-size:12px;font-weight:400;color:#c9c9d6}
+  .looks{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:10px 0 20px}
+  .looks button{font-size:13px;gap:10px;flex-direction:column;border:1px solid #ffffff1c;padding:18px 4px 12px}
+  .looks button[aria-pressed=true]{border-color:#d7b7ffad;background:#d7b7ff20;color:#efdfff}
+  .sample{height:28px;display:grid;place-items:center;width:92px;border:1px solid #ffffff80;box-shadow:inset 0 2px 5px #fff3,0 4px 10px #0003;border-radius:18px}
+  .sample i{width:22px;height:3px;border-radius:3px;background:#eee9ffb0}
+  .glass{background:linear-gradient(160deg,#81849199,#32333ec9 48%,#17191e9e)}
+  .adaptive{background:linear-gradient(135deg,#624f88,#315575)}
+  .fixed{background:var(--ink)}
+  .palette{margin:-6px 5px 16px}
+  .palette button{width:26px;height:26px;padding:0;border:1px solid #ffffff55;border-radius:50%}
+  .palette button[aria-pressed=true]{outline:2px solid #eddcff;outline-offset:2px}
+  .controls,footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  footer{grid-area:2/1/3/-1;align-items:flex-start;align-content:flex-start;max-height:80px;overflow:auto;background:#3a3948;color:#eedfff;padding:9px 14px;border-radius:12px;margin-top:10px;font-size:13px}
+  footer span,.row span{flex:1;min-width:0;overflow-wrap:anywhere}
+  footer button{flex-shrink:0}
+  .primary{background:#d7b7ff;color:#20182e;font-weight:600}
+  .last{margin-left:auto}
+  .row{display:flex;gap:9px;cursor:pointer;font-weight:540;padding:9px 0;align-items:flex-start}
+  .row input{width:16px;height:16px;flex-shrink:0;accent-color:#d5b5ff;margin:2px 0 0}
+  select{font-size:13px;margin-left:6px}
+  option{background:#292a33}
+  .permissions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0}
+  .permissions section,.editor,details{background:#ffffff08;border:1px solid #ffffff17;padding:15px;border-radius:17px}
+  details{margin:12px 0} summary{cursor:pointer}
+  .key-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:14px 0}
+  .key-list div{display:grid;grid-template-columns:1fr auto;gap:4px;background:#ffffff10;border-radius:12px;padding:10px}
+  .key-list button{grid-column:2;grid-row:1/3;font-size:12px}
+  .stored{color:#d6b2ff}
+  .note{min-width:120px;flex:1}
+  .editor small{float:right}
+  pre,textarea{width:100%;font:14px/1.45 'Segoe UI';user-select:text;white-space:pre-wrap;overflow-wrap:anywhere;resize:vertical}
+  textarea{margin:8px 0}
+  pre{max-height:155px;overflow:auto}
+  details[open] summary{margin-bottom:9px}
+  .result button{margin-right:8px}
+  .permissions .row{padding:6px 0;line-height:1.32}
+  .permissions section{padding:12px 13px}
+  .permissions h3{font-size:14px;color:#dfc6ff;margin:0 0 6px}
+  .scroll button,.scroll select{max-width:100%}
+  @media(max-width:655px){
+    main{grid-template-columns:130px minmax(0,1fr);gap:0 12px}
+    nav{padding-right:8px}
+    nav button{padding:8px;gap:6px}
+    .permissions,.key-list{grid-template-columns:1fr}
+    .looks{gap:6px}
+    .sample{width:72px}
+    .looks button{min-width:0;padding:12px 2px;font-size:12px}
+  }
+  @media(max-width:500px){
+    main{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr) auto}
+    nav{flex-direction:row;overflow:auto;border:0;padding:0;gap:2px}
+    nav button{font-size:12px;flex-shrink:0;min-height:30px}
+    nav :global(svg){display:none}
+    .scroll{grid-area:2/1;padding-top:10px}
+    footer{grid-area:3/1}
+  }
 </style>

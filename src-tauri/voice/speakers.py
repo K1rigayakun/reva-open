@@ -29,3 +29,27 @@ def process(model,wave):
         raise ValueError("expected finite mono audio")
     out=model.process(np.ascontiguousarray(wave,dtype=np.float32)).sort_by_start_time()
     return [{"speaker":int(r.speaker),"start":float(r.start),"end":float(r.end)} for r in out]
+
+
+def automatic_threshold(samples):
+    """Local calibration for 16 kHz mono. The result is not a headcount."""
+    # Keep brief turns distinct in short recordings. Gradually allow more
+    # variation within a voice over minutes two to three. A hard transition
+    # would make a few seconds of trailing silence change the whole grouping.
+    minutes = samples / (16000 * 60)
+    return .70 + .25 * min(1., max(0., minutes - 2.))
+
+
+def diarize(wave, speakers=-1):
+    """Estimate the number of voices from audio unless a count was supplied."""
+    if speakers == -1:
+        model = engine(speakers=-1, threshold=automatic_threshold(len(wave)))
+    else:
+        model = engine(speakers=speakers, encoder='wespeaker' if speakers >= 3 else 'eres',
+                       threshold=.7 if speakers >= 3 else .5)
+    spans = process(model, wave)
+    count = len({s['speaker'] for s in spans})
+    if count == 2:
+        from refine import recover_turns
+        spans = recover_turns(wave, spans)
+    return spans, count

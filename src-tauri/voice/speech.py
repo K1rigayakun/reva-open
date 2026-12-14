@@ -105,7 +105,8 @@ def audio_file(path):
             blocks.append(mono)
         return np.concatenate(blocks)
 
-def transcribe(sound, purpose, lang, speakers, grant, progress=lambda x:None):
+def transcribe(sound, purpose, lang, speakers, grant, progress=lambda x:None,
+               speaker_status=lambda message:None):
     if grant is not True:raise UserError("Konfirmasi pengiriman ke Groq diperlukan.")
     if purpose not in ("command","meeting"):raise UserError("Pilih tujuan transkripsi.")
     if sound.ndim!=1 or not np.isfinite(sound).all() or not 0.25<=len(sound)/RATE<=3600:
@@ -129,17 +130,21 @@ def transcribe(sound, purpose, lang, speakers, grant, progress=lambda x:None):
         for w in data.get("words") or []:
             words.append(dict(word=w["word"],start=w["start"]+offset,end=w["end"]+offset))
     if not words: raise UserError("Tidak ada ucapan yang terdeteksi.")
-    progress("Memisahkan pembicara secara lokal…")
     spans=[]
     if speakers!=0:
+        progress("Memisahkan pembicara secara lokal…")
         try:
-            from speakers import engine, process
-            sd=engine(speakers=speakers,step=.4,encoder='wespeaker' if speakers>=3 else 'eres',threshold=.7 if speakers>=3 else .5)
-            spans=process(sd,sound)
-            if speakers == 2:
-                from refine import recover_turns
-                spans=recover_turns(sound,spans)
+            from speakers import diarize
+            spans, count = diarize(sound, speakers)
+            if not count:
+                speaker_status("Suara belum bisa dibedakan. Transkrip tetap tersedia.")
+            elif speakers == -1:
+                speaker_status(f"Perkiraan REVA · {count} pembicara. Periksa label pada transkrip.")
+            else:
+                speaker_status("Periksa label pembicara dan bagian perkiraan.")
         except Exception:
-            progress("Pemisahan lokal gagal. Transkrip tetap tersedia.")
+            speaker_status("Pemisahan lokal gagal. Transkrip tetap tersedia.")
+    if not spans:
+        return ' '.join(w['word'].strip() for w in words)
     rows=label(words,spans)
     return '\n\n'.join(f"{int(r['start'])//60:02d}:{int(r['start'])%60:02d}  {r['speaker']}\n{r['text']}" for r in rows)

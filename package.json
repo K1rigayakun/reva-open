@@ -18,7 +18,8 @@
   },
   "dependencies": {
     "@tauri-apps/api": "2.11.1",
-    "animejs": "4.5.0"
+    "animejs": "4.5.0",
+    "animejs-island": "npm:animejs@5.0.1"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "7.3.1",

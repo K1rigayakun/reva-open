@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager as _, WebviewWindow, Window, WindowEvent};
+use tauri::{AppHandle, Emitter as _, Manager as _, WebviewWindow, Window, WindowEvent};
 
 use crate::app::AppCore;
 use crate::error::ErrorCode as _;
@@ -24,12 +24,14 @@ pub enum Op {
     Record,
     Meeting,
     Speak,
+    Assistant,
     Gemini,
     Deepseek,
     Cancel,
     Enable,
     Disable,
     Status,
+    Dismiss,
     Note,
     Journal,
     #[serde(skip_deserializing)]
@@ -53,7 +55,7 @@ pub enum Op {
 pub struct Request {
     op: Op,
     lang: String,
-    people: u8,
+    people: i8,
     text: String,
 }
 
@@ -115,6 +117,7 @@ fn trigger(jobs: &Jobs) -> bool {
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
     if window.label() == "settings" && matches!(event, WindowEvent::Destroyed) {
         cancel(&window.state::<Jobs>());
+        let _ = window.emit_to("island", "assistant:open", "");
     }
 }
 
@@ -195,11 +198,11 @@ fn run(app: &AppHandle, mut request: Request, jobs: &Jobs, epoch: u64) -> Result
     let (feature_id, action) = match request.op {
         Op::Journal | Op::ShowJournal => (236, "open"),
         Op::SaveNote => (236, "save"),
-        Op::Note => return Err("Masukan catatan tidak valid.".into()),
+        Op::Note | Op::Dismiss => return Err("Masukan tidak valid.".into()),
         Op::Speak | Op::Read => (54, "play"),
         Op::Record | Op::Meeting | Op::Wake | Op::Shortcut | Op::Standby => (61, "start"),
         Op::Enable | Op::Disable | Op::Status => return Ok(shortcut::control(app, request.op)),
-        Op::Gemini | Op::Deepseek | Op::Answer => (49, "open"),
+        Op::Gemini | Op::Assistant | Op::Deepseek | Op::Answer => (49, "open"),
         Op::Cancel => {
             if cancel(jobs) != Cleanup::Confirmed {
                 return Err("Sedang menghentikan proses…".into());
@@ -211,7 +214,8 @@ fn run(app: &AppHandle, mut request: Request, jobs: &Jobs, epoch: u64) -> Result
         }
     };
     if !matches!(request.lang.as_str(), "id" | "en")
-        || request.people > 12
+        || !(-1..=12).contains(&request.people)
+        || (request.people != 0 && !matches!(request.op, Op::Meeting))
         || request.text.len() > 24000
     {
         return Err("Masukan tidak valid.".into());
@@ -332,6 +336,16 @@ pub async fn voice_action(window: WebviewWindow, request: Request) -> Result<Rep
     if window.label() != "settings" {
         return Err("Akses ditolak.".into());
     }
+    if matches!(request.op, Op::Dismiss) {
+        window
+            .hide()
+            .map_err(|_| "Panel belum ditutup.".to_owned())?;
+        let _ = window.emit_to("island", "assistant:open", "");
+        return Ok(Reply {
+            message: String::new(),
+            text: None,
+        });
+    }
     if matches!(request.op, Op::Enable | Op::Disable | Op::Status) {
         return Ok(shortcut::control(window.app_handle(), request.op));
     }
@@ -343,7 +357,7 @@ pub async fn voice_action(window: WebviewWindow, request: Request) -> Result<Rep
         if window.get_webview_window("settings").is_none() {
             return Err("Panel ditutup.".into());
         }
-        let show = matches!(request.op, Op::Gemini | Op::Deepseek);
+        let show = matches!(request.op, Op::Gemini | Op::Deepseek | Op::Assistant);
         let result = run(window.app_handle(), request, &window.state::<Jobs>(), epoch);
         if show {
             if let Ok(Reply {

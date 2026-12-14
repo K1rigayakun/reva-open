@@ -9,7 +9,7 @@ use std::{
 };
 use tauri::{AppHandle, Emitter as _, Manager as _};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE, VK_LWIN, VK_MENU, VK_R, VK_RWIN,
+    GetAsyncKeyState, VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE, VK_LWIN, VK_MENU, VK_N, VK_R, VK_RWIN,
     VK_SHIFT, VK_V,
 };
 
@@ -21,6 +21,7 @@ struct Control {
     in_turn: AtomicBool,
     manual_recording: AtomicBool,
     exiting: AtomicBool,
+    requested: AtomicBool,
     capture: Jobs,
 }
 
@@ -110,12 +111,22 @@ fn turn(app: &AppHandle, mode: Op, epoch: u64) -> Result<(), String> {
         return Err(spoken.message);
     };
     tell(app, "Sedang memproses…");
+    if crate::island_tools::spoken(app, &prompt) {
+        tell(app, "Membuka hasil…");
+        return Ok(());
+    }
     let reply = execute(Op::Answer, prompt)?;
     let private = reply.message == "Tampilkan saja";
     let Some(answer) = reply.text else {
         tell(app, &reply.message);
         return Ok(());
     };
+    if reply.message == "REVA_DOCUMENT" {
+        if crate::island_tools::spoken(app, &answer) {
+            tell(app, "Membuka hasil…");
+        }
+        return Ok(());
+    }
     let _ = app.emit_to("settings", "voice:answer", &answer);
     if private {
         tell(app, "Jawaban pribadi tersedia di panel.");
@@ -141,7 +152,11 @@ fn handle_error(app: &AppHandle, mode: Op, error: &str) {
         if matches!(mode, Op::Shortcut) {
             let show = app.clone();
             let _open = tauri::async_runtime::spawn(async move {
-                let _ = crate::commands::open_settings_window(show).await;
+                let _ = crate::commands::open_settings_window(
+                    show,
+                    Some(crate::commands::Surface::Voice),
+                )
+                .await;
             });
         }
     } else {
@@ -149,9 +164,37 @@ fn handle_error(app: &AppHandle, mode: Op, error: &str) {
     }
 }
 
+#[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects an owned WebviewWindow"
+)]
+pub fn island_microphone(window: tauri::WebviewWindow, cancel: bool) -> Result<(), &'static str> {
+    if window.label() != "island" {
+        return Err("Akses ditolak.");
+    }
+    let state = window.state::<Control>();
+    if cancel {
+        state.requested.store(false, SeqCst);
+        if state.in_turn.load(SeqCst) {
+            super::cancel(&state.capture);
+        }
+        if state.manual_recording.load(SeqCst) {
+            super::cancel(&window.state::<Jobs>());
+        }
+        tell(window.app_handle(), "Dibatalkan.");
+    } else if state.available.load(SeqCst) {
+        state.requested.store(true, SeqCst);
+    } else {
+        return Err("Mikrofon belum siap.");
+    }
+    Ok(())
+}
+
 fn poll(app: &AppHandle) {
     let state = app.state::<Control>();
     let mut latched = true;
+    let mut note_held = true;
     let mut escaping = true;
     let mut observer = super::display::Observer::new();
     let mut retry = Instant::now();
@@ -159,6 +202,7 @@ fn poll(app: &AppHandle) {
         observer.sample(app);
         let escape = down(VK_ESCAPE);
         if escape && !escaping {
+            let _ = app.emit_to("island", "island:escape", ());
             super::display::dismiss_reply(app);
             if state.in_turn.load(SeqCst) {
                 cancel(&state.capture);
@@ -171,6 +215,18 @@ fn poll(app: &AppHandle) {
         }
         escaping = escape;
         let alt = down(VK_MENU);
+        let note = !alt && down(VK_CONTROL) && down(VK_SHIFT) && down(VK_N);
+        if note && !note_held && !down(VK_LWIN) && !down(VK_RWIN) {
+            let copy = app.clone();
+            tauri::async_runtime::spawn(async move {
+                let _ = crate::commands::open_settings_window(
+                    copy,
+                    Some(crate::commands::Surface::Notes),
+                )
+                .await;
+            });
+        }
+        note_held = note;
         let pressed = alt && down(VK_R) && down(VK_V);
         let triggered = pressed
             && !latched
@@ -178,13 +234,14 @@ fn poll(app: &AppHandle) {
             && !down(VK_SHIFT)
             && !down(VK_LWIN)
             && !down(VK_RWIN);
+        let triggered = triggered || state.requested.swap(false, SeqCst);
         latched = pressed;
         let epoch = state.capture.1.load(SeqCst);
         let listening = state.enabled.load(SeqCst);
         let manual = lock(&app.state::<Jobs>().0).is_some();
         if triggered && state.busy.load(SeqCst) && !manual {
             if trigger(&state.capture) {
-                tell(app, "Mendengarkan…");
+                tell(app, "Membuka mikrofon…");
             } else {
                 tell(app, "Tunggu sampai REVA siap.");
             }

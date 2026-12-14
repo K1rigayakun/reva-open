@@ -6,6 +6,16 @@ REVA is a Windows 11 desktop assistant in development. This repository starts wi
 
 [Set up voice and Alt + R + V](docs/VOICE.md) before compiling to enable the native voice adapter. The optional local wake phrase is Hey Reva. See [how the assistant handles consent](docs/KEBIJAKAN-TINDAKAN.md).
 
+## Windows island
+
+Click the capsule to open the wheel, scroll to rotate it, and click the thin top strip to pin the expanded view. Choose **Pengaturan** to manage appearance, session permissions, API keys and voice. Screen colour sampling is opt-in. Windows process checks must complete before protected features become available.
+
+**Catatan** opens the latest quick note. Use the date field to link a note to the calendar. Save before dragging the dotted handle or choosing **Tempel**. Changes in a desktop note sync on save. **Lipat catatan** closes the paper and keeps the original. Quick notes use Windows account encryption. Exported text, Markdown and Excel files are ordinary unencrypted copies.
+
+Choose **Tanya** or use a voice command to request a document. Try “buka dokumen”, “ringkas yang tadi”, “tampilkan diagram lingkaran” and “jadikan Excel”. Select the file in the Windows dialog. Summaries extract passages or numeric extremes locally. Charts need categories followed by numeric data. The Gemini tool can request a view only. It receives the question through the configured assistant, never the selected file from this tool. Review the preview and select a new file name to export.
+
+Use the Python setup above for the local tools as well. Supported inputs are UTF-8 TXT, Markdown, CSV, TSV, searchable PDF, DOCX, PPTX and XLSX. The preview is limited to 12 MiB, 60,000 characters, 500 rows and 40 columns. It reads up to 40 PDF pages, 60 slides, the active workbook sheet or the first Word table. Scans require OCR. The original document is unchanged.
+
 ## Run from source
 
 Use Windows 11, WebView2, Visual Studio Build Tools with the Windows SDK and C++ tools, a current stable Rust MSVC toolchain, Node.js and the pnpm version pinned in package.json.

@@ -172,6 +172,9 @@ importers:
       animejs:
         specifier: 4.5.0
         version: 4.5.0
+      animejs-island:
+        specifier: npm:animejs@5.0.1
+        version: animejs@5.0.1
     devDependencies:
       '@sveltejs/vite-plugin-svelte':
         specifier: 7.3.1
@@ -443,6 +446,17 @@ packages:
 
   animejs@4.5.0:
     resolution: {integrity: sha512-NQimYX+lz8WaXonGS9zVVoviCIAjONeJayxacUditaivYLqyXgGjFKjuyl0aUUhFKm5MriX9ty1TGovNzoJQWA==}
+    peerDependencies:
+      '@types/three': '>=0.150.0'
+      three: '>=0.150.0'
+    peerDependenciesMeta:
+      '@types/three':
+        optional: true
+      three:
+        optional: true
+
+  animejs@5.0.1:
+    resolution: {integrity: sha512-GHtCu9uDUcVxDjGFiZ5VGN5OZSt3KExdMrtITnRXYQIZXt8GmHeImjI5uno6lDXhdEQ0SIoWbqX73m1kFaDYhw==}
     peerDependencies:
       '@types/three': '>=0.150.0'
       three: '>=0.150.0'
@@ -945,6 +959,8 @@ snapshots:
   acorn@8.19.0: {}
 
   animejs@4.5.0: {}
+
+  animejs@5.0.1: {}
 
   aria-query@5.3.1: {}
 

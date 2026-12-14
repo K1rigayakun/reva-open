@@ -13,6 +13,9 @@
     "allow-get-settings-snapshot",
     "allow-request-permission",
     "allow-get-feature-status",
-    "allow-open-settings-window"
+    "allow-open-settings-window",
+    "allow-island-days",
+    "allow-island-tint",
+    "allow-island-microphone"
   ]
 }
