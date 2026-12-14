@@ -24,6 +24,7 @@ Open **Tanya** and try these requests.
 | “Riwayat keputusan” | Review saved decisions and preferences, their context and links. Check the proposed change before confirming it. |
 | “Pesanan” | Review customer requests, missing details, deadlines and handovers. Saving an order sends no message. |
 | “Rangkum kotak masuk” | Select a WhatsApp text export or an email file (`.eml`). These are snapshots. No account is connected, no read receipts are sent and replies stay in draft. |
+| “Siapkan draf email untuk dokumen” | Review one email address, subject and message. Select the final document, approve the attachment and save a new, unencrypted `.eml` draft. The draft contains the entire original file, including its metadata. No email is sent. |
 | “Cari dokumen laporan” | Search supported file names in the chosen location. The search has entry and time limits, so a missing result does not prove a file is absent. |
 
 Combine up to six supported checks. Try “Cek jadwal besok, siapkan rapat jam 2 siang, jangan kirim”. REVA checks local entries, shows conflicts and marks the meeting as a draft. “Kalau besoknya?” uses the last date discussed for up to 15 minutes while the panel stays open. For a specific meeting, add “ingatkan aku jam 1” or “ingatkan aku 10 menit sebelumnya”. The next draft defaults to five minutes before the start. The preview creates no conferencing links, calendar events, scheduled reminders or invitations.

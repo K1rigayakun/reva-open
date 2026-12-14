@@ -276,6 +276,9 @@ def main(req):
     if op=="inbox":
         import mail_import
         return mail_import.read(choose("inbox"))
+    if op=="maildraft":
+        import mail_draft
+        return mail_draft.export(req, choose, MAX_BYTES, Message)
     if op=="choose":
         return read_document(choose())
     if op=="folder":

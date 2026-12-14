@@ -35,6 +35,8 @@ fn access(
     .map_err(|e| e.code())
 }
 const SURFACE_WORDS: &[&str] = &[
+    "lampirkan",
+    "kirim dokumen",
     "pesan suara",
     "voice note",
     "cek biaya",
@@ -196,7 +198,7 @@ fn run(window: &WebviewWindow, request: &Value) -> Result<Value, String> {
         "list" => (236, "open"),
         "save" | "forget" => (236, "save"),
         "choose" | "find" | "folder" | "match" | "inbox" => (32, "open"),
-        "txt" | "md" | "xlsx" => (32, "save"),
+        "txt" | "md" | "xlsx" | "maildraft" => (32, "save"),
         _ => return Err(CLOSED.into()),
     };
     let input = serde_json::to_vec(request).map_err(|_| FAIL)?;

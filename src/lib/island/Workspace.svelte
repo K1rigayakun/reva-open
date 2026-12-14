@@ -12,6 +12,7 @@
   import Memory from './Memory.svelte';
   import { memoryRequest } from './memory';
   import Inbox from './Inbox.svelte';
+  import MailDraft from './MailDraft.svelte';
   import { inboxRequest } from './inbox';
   import Agenda from './Agenda.svelte';
   import { agendaRequest } from './agenda';
@@ -20,7 +21,7 @@
   import { contextualDocument,compareDocument,documentFormat,type Format } from './document';
   import './surface.css';
 
-  const titles={memory:'Ingatan',orders:'Pesanan',inbox:'Kotak masuk',ask:'Tanya REVA',notes:'Catatan',today:'Agenda',settings:'Pengaturan',voice:'Suara'};
+  const titles={draft:'Draf email',memory:'Ingatan',orders:'Pesanan',inbox:'Kotak masuk',ask:'Tanya REVA',notes:'Catatan',today:'Agenda',settings:'Pengaturan',voice:'Suara'};
   type Page=keyof typeof titles;
   let page=$state<Page>('ask'), pending=$state(false), error=$state<unknown>(), status=$state(''), dirty=$state(false);
   let doc=$state.raw<Doc|null>(null), target=$state<Target>({}), entries=$state<Note[]>([]);
@@ -125,6 +126,20 @@
       return;
     }
     const now=new Date();
+    if(/\b(?:dokumen|file|berkas|lampiran|pdf|xlsx|excel)\b/.test(q)
+        &&/\b(?:kirim\w*|lampirkan|bagikan|teruskan|draf (?:e-?mail|surel))\b/.test(q)){
+      page='ask';
+      if(/\b(?:jangan|tidak usah|ga usah|gak usah|tanpa|batal)\b/.test(q)){
+        answer='Tidak ada berkas yang dikirim atau dilampirkan.';
+      }else if(/\b(?:wa|whats\s*app|telegram)\b/.test(q)){
+        answer='Kanal itu belum terhubung. Tidak ada berkas yang dikirim.';
+      }else if(!/\b(?:e-?mail|surel)\b|@/.test(q)){
+        answer='Sebutkan kanal tujuan. Aku bisa menyiapkan draf email di perangkat.';
+      }else{
+        localPrompt=text;page='draft';
+      }
+      return;
+    }
     const follow=followDate(q,focus,now);
     if(follow){
       when=follow;agendaPrompt='agenda';page='today';focus={day:when,at:Date.now()};await agenda();return;
@@ -242,7 +257,9 @@
   {#if inboxPrompt}
     <div hidden={page!=='inbox'} inert={page!=='inbox'} class="content scroll"><Inbox prompt={inboxPrompt}/></div>
   {/if}
-  {#if page==='memory'}
+  {#if page==='draft'}
+    <div class="content"><MailDraft request={localPrompt} changed={v=>dirty=v} done={()=>void show('ask')}/></div>
+  {:else if page==='memory'}
     <div class="content">{#key version}<Memory request={localPrompt} changed={v=>dirty=v} open={target=>void show('notes',target)}/>{/key}</div>
   {:else if page==='orders'}
     <div class="content">{#key version}<Orders request={localPrompt} changed={v=>dirty=v}/>{/key}</div>
