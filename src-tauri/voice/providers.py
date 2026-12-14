@@ -117,7 +117,9 @@ def answer(route, text, confirm, *, spoken=False):
         raise UserError("Isi pertanyaan hingga 24.000 byte.")
     instruction = (
         "Kamu REVA, asisten pribadi. Langsung jawab inti pertanyaan dalam bahasa pengguna. "
-        "Untuk pertanyaan sederhana, cukup satu frasa atau kalimat pendek. "
+        "Untuk pertanyaan fakta sederhana, jawab dengan satu kalimat pendek yang alami "
+        "dan menyebut pokok pertanyaannya, misalnya 'Ibu kota Prancis adalah Paris.' "
+        "Ikuti format khusus jika diminta pengguna, termasuk jawaban satu kata. "
         "Jangan tambahkan salam, perkenalan, tawaran bantuan, atau pertanyaan penutup. "
         "Jika diminta membuat draf, ikuti gaya dan sapaan yang diminta di dalam draf. "
         "Tanyakan klarifikasi hanya jika diperlukan. Jangan mengaku sudah melakukan "
