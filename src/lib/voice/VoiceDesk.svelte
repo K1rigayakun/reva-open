@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
   import { invoke } from '@tauri-apps/api/core';
 
   type Settings = { enabledFeatureIds: number[]; grantedPermissions: string[] };
@@ -8,7 +9,7 @@
   const scopes = [
     ['network', 'Jaringan', 'Menghubungi penyedia yang kamu pilih.'],
     ['local_model_runtime', 'Model lokal', 'Memisahkan pembicara dengan CPU.'],
-    ['microphone', 'Mikrofon', 'Rekaman dimulai setelah konfirmasi.'],
+    ['microphone', 'Mikrofon', 'Rekam lewat pintasan atau kata panggil.'],
     ['windows_system_control', 'Kontrol Windows', 'Mode aman memeriksa proses aktif.'],
   ] as const;
   const features = [[61, 'Rekam dan transkrip'], [49, 'Tanya AI'], [54, 'Bacakan teks']] as const;
@@ -36,7 +37,44 @@
       && (id === 49 || permitted('microphone'));
   }
 
+  let wakeEnabled = $state(false);
+  let cooldown = $state(false);
+  let timer: ReturnType<typeof setTimeout>;
+  const wake = async (op: 'enable' | 'disable' | 'status') => {
+    try {
+      const state = await invoke<Result>('voice_action', { request: { op, text: '', lang: 'id', people: 0 } });
+      wakeEnabled = state.text === 'true';
+      if (op !== 'status') message = state.message;
+    } catch { message = 'Status mikrofon belum diketahui.'; }
+  };
+  async function setup() {
+    for (const [permission] of scopes) {
+      if (!permitted(permission)) await update({kind:'permission-consent', permission, granted:true});
+    }
+    for (const [featureId] of features) {
+      if (!enabled(featureId)) await update({kind:'feature-enabled',featureId,enabled:true});
+    }
+    if (!features.every(([id]) => ready(id)) || !permitted('windows_system_control')) {
+      message = 'Periksa izin yang belum aktif.';
+      return;
+    }
+    configuring = false;
+    cooldown = true;
+    message = 'Menunggu pemeriksaan mode aman Windows…';
+    timer = setTimeout(() => {
+      cooldown = false;
+      message = 'Tahan Alt + R + V atau aktifkan Hey Reva.';
+    }, 8500);
+  }
+
   onMount(() => {
+    void wake('status');
+    const current = getCurrentWebviewWindow();
+    const listeners = [
+      current.listen<string>('voice:state', event => { message = event.payload; }),
+      current.listen<boolean>('voice:wake', event => { wakeEnabled = event.payload; }),
+      current.listen<string>('voice:answer', event => { output = event.payload; }),
+    ];
     invoke<Settings>('get_settings_snapshot').then(value => {
       settings = value;
       if (features.some(([id]) => ready(id))) {
@@ -44,6 +82,7 @@
         message = 'Siap membantu.';
       }
     }).catch(() => { message = 'Pengaturan tidak dapat dibaca.'; });
+    return () => { clearTimeout(timer); for (const item of listeners) void item.then(off => off()); };
   });
 
   async function update(change: object) {
@@ -107,12 +146,23 @@
             <span>{name}<small>{id === 49 ? 'Jaringan dan model lokal' : 'Jaringan, model lokal dan mikrofon'}</small></span>
           </label>
         {/each}
-        <p>Kontrol Windows membantu mode aman memeriksa kapan fitur boleh dipakai. REVA selalu meminta persetujuan sebelum mengirim data.</p>
+        <p>Kontrol Windows membantu mode aman memeriksa kapan fitur boleh dipakai. Cadangan yang memakai saldo OpenRouter tetap memerlukan izin.</p>
       </section>
     </div>
-    <button class="primary" disabled={changing} onclick={() => configuring = false}>Buka ruang kerja</button>
+    <p>Alt + R + V memulai perintah. Audio dikirim ke Groq, teks ke Gemini, lalu jawaban ke Fish. Tidak ada konfirmasi kedua untuk alur ini. Kata panggil dinyalakan terpisah.</p>
+    <button class="primary" disabled={changing} onclick={setup}>Izinkan semua di atas untuk sesi ini</button>
+    <button disabled={changing} onclick={() => configuring = false}>Pakai pilihan saya</button>
   {:else}
     <h2>Apa yang bisa kubantu?</h2>
+    <div class="controls">
+      <strong>Alt + R + V</strong>
+      <span>Perintah suara · Indonesia</span>
+      <button class="last" disabled={!wakeEnabled && (cooldown || !!job || !features.every(([id]) => ready(id)))}
+        onclick={() => wake(wakeEnabled ? 'disable' : 'enable')}>
+        {wakeEnabled ? 'Matikan Hey Reva' : 'Aktifkan Hey Reva'}
+      </button>
+    </div>
+    <p>{wakeEnabled ? 'Mikrofon aktif meski panel ditutup. ' : ''}Kata panggil dideteksi di laptop. Setelah panggilan, Groq menyalin ucapan, Gemini menjawab dan Fish membacakannya. Menjalankan tugas manual mematikan kata panggil.</p>
     <section class="controls">
       <label>Bahasa <select bind:value={language} disabled={!!job}>
         <option value="id">Indonesia</option><option value="en">Inggris</option></select></label>

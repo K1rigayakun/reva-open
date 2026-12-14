@@ -32,6 +32,7 @@ fn main() -> anyhow::Result<()> {
         .plugin(navigation)
         .setup(|app| {
             poc::setup(app)?;
+            voice::shortcut::start(app.handle())?;
             services::start(app.handle()).context("failed to start the core services")?;
             Ok(())
         })
@@ -57,6 +58,7 @@ fn main() -> anyhow::Result<()> {
         .context("failed to build the tauri application")?;
     app.run(|handle, event| {
         if matches!(event, tauri::RunEvent::Exit) {
+            voice::shortcut::shutdown(handle);
             services::shutdown(handle);
             poc::shutdown(handle);
         }

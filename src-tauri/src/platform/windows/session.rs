@@ -77,6 +77,7 @@ const fn declaration(capability: Capability) -> Option<(FeatureModule, Option<Pe
             Some(PermissionKind::LocalFilesOrStorage),
         )),
         Capability::OverlayHitTest
+        | Capability::VoiceShortcut
         | Capability::ProcessInventory
         | Capability::ComApartment
         | Capability::MediaSessions

@@ -1,0 +1,106 @@
+"""Local wake phrase and command capture. No network or disk audio."""
+from collections import deque
+from pathlib import Path
+import os
+import time
+import numpy as np
+
+RATE = 16000
+HOP = 800
+MODEL = "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01"
+
+
+class Listener:
+    def __init__(self, threshold=0.18, boost=1.2):
+        import sherpa_onnx as sr
+        root = Path(os.environ["LOCALAPPDATA"]) / "REVA" / "voice" / "assets" / MODEL
+
+        def path(role):
+            return str(root / (role + "-epoch-12-avg-2-chunk-16-left-64.int8.onnx"))
+
+        self.kws = sr.KeywordSpotter(
+            tokens=str(root / "tokens.txt"), encoder=path("encoder"),
+            decoder=path("decoder"), joiner=path("joiner"), num_threads=1,
+            keywords_file=str(Path(__file__).with_name("hey-reva.txt")),
+            keywords_score=boost, keywords_threshold=threshold, max_active_paths=6)
+        self.stream = self.kws.create_stream()
+
+    def feed(self, samples):
+        self.stream.accept_waveform(RATE, samples)
+        while self.kws.is_ready(self.stream):
+            self.kws.decode_stream(self.stream)
+            if self.kws.get_result(self.stream):
+                self.kws.reset_stream(self.stream)
+                return True
+        return False
+
+
+def capture(root, wake):
+    import tkinter as tk
+    import sounddevice as sd
+    import webrtcvad
+    from providers import UserError
+
+    listener = Listener() if wake else None
+    # A separate popup provides a visible recording indicator even outside REVA.
+    banner = tk.Toplevel(root)
+    banner.withdraw()
+    banner.title("REVA · Perintah suara")
+    banner.attributes("-topmost", True)
+    label = tk.Label(banner, font=("Segoe UI", 14), padx=24, pady=13,
+                     bg="#146454", fg="white", text="Silakan bicara…")
+    label.pack()
+    stopped = False
+
+    def stop():
+        nonlocal stopped
+        stopped = True
+
+    banner.protocol("WM_DELETE_WINDOW", stop)
+    banner.bind("<Escape>", lambda event: stop())
+    tk.Button(banner, text="Batal", command=stop).pack(fill="x")
+    vad = webrtcvad.Vad(2)
+    samples = []
+    recent = deque(maxlen=5)
+    try:
+        with sd.RawInputStream(channels=1, samplerate=RATE, dtype="int16") as stream:
+            if listener:
+                while True:
+                    chunk, lost = stream.read(HOP)
+                    if lost:
+                        listener = Listener()
+                        recent.clear()
+                        continue
+                    block = np.frombuffer(chunk, dtype="<i2").astype("float32") / 32768
+                    recent.append(block)
+                    if listener.feed(block):
+                        samples.extend(recent)
+                        break
+            banner.deiconify()
+            banner.update()
+            start = time.monotonic()
+            last = 0.0
+            speech = 0
+            while not stopped:
+                chunk, lost = stream.read(HOP)
+                if lost:
+                    raise UserError("Audio terputus. Silakan ulangi.")
+                audio = bytes(chunk)
+                block = np.frombuffer(audio, dtype="<i2").astype("float32") / 32768
+                samples.append(block)
+                elapsed = time.monotonic() - start
+                active = sum(vad.is_speech(audio[j:j+320], RATE) for j in range(0,len(audio),320))
+                if active >= 2 and float(np.max(np.abs(block))) > 0.006:
+                    speech += 1
+                    last = elapsed
+                if speech >= 5 and elapsed - last >= 1.1:
+                    break
+                if (elapsed >= 5 and speech < 5) or elapsed >= 18:
+                    break
+                label.config(text=f"Mendengarkan · {elapsed:.1f} dtk")
+                banner.update()
+    finally:
+        banner.destroy()
+    if stopped or speech < 5:
+        raise UserError("Tidak ada perintah." if not stopped else "Dibatalkan.")
+    return np.concatenate(samples)

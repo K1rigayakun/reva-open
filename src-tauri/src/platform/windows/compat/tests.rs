@@ -12,7 +12,8 @@ use anyhow::{Context as _, ensure};
 use super::{BINDING_CRATE, BINDING_VERSION, BINDINGS, Capability, Evidence, gate, require};
 use crate::platform::windows::PlatformError;
 
-const ALL: [Capability; 10] = [
+const ALL: [Capability; 11] = [
+    Capability::VoiceShortcut,
     Capability::OverlayHitTest,
     Capability::ProcessInventory,
     Capability::WindowControl,

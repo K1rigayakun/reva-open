@@ -1,4 +1,6 @@
 //! Only the settings `WebView` may request these fixed operations. Credentials never cross IPC.
+pub mod shortcut;
+
 use std::io::{Read, Write};
 use std::os::windows::process::CommandExt;
 use std::path::Path;
@@ -22,6 +24,17 @@ pub enum Op {
     Gemini,
     Deepseek,
     Cancel,
+    Enable,
+    Disable,
+    Status,
+    #[serde(skip_deserializing)]
+    Shortcut,
+    #[serde(skip_deserializing)]
+    Wake,
+    #[serde(skip_deserializing)]
+    Answer,
+    #[serde(skip_deserializing)]
+    Read,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -105,14 +118,14 @@ fn exchange(
     serde_json::from_slice::<Reply>(&data).map_err(|_| "Periksa instalasi layanan suara.")
 }
 
-fn run(app: &AppHandle, request: &Request) -> Result<Reply, String> {
-    let jobs = app.state::<Jobs>();
+fn run(app: &AppHandle, request: &Request, jobs: &Jobs) -> Result<Reply, String> {
     let (feature_id, action) = match request.op {
-        Op::Speak => (54, "play"),
-        Op::Record | Op::Meeting => (61, "start"),
-        Op::Gemini | Op::Deepseek => (49, "open"),
+        Op::Speak | Op::Read => (54, "play"),
+        Op::Record | Op::Meeting | Op::Wake | Op::Shortcut => (61, "start"),
+        Op::Enable | Op::Disable | Op::Status => return Ok(shortcut::control(app, request.op)),
+        Op::Gemini | Op::Deepseek | Op::Answer => (49, "open"),
         Op::Cancel => {
-            cancel(&jobs);
+            cancel(jobs);
             return Ok(Reply {
                 message: "Dihentikan.".into(),
                 text: None,
@@ -139,7 +152,7 @@ fn run(app: &AppHandle, request: &Request) -> Result<Reply, String> {
         }
         *slot = Some(task.clone());
     }
-    let _active = Active(&jobs);
+    let _active = Active(jobs);
     let core = app.state::<AppCore>();
     let authorized = core
         .authorize_feature(DispatchFeatureRequest {
@@ -207,7 +220,9 @@ pub async fn voice_action(window: WebviewWindow, request: Request) -> Result<Rep
     if window.label() != "settings" {
         return Err("Akses ditolak.".into());
     }
-    tauri::async_runtime::spawn_blocking(move || run(window.app_handle(), &request))
-        .await
-        .map_err(|_| "Layanan terhenti.")?
+    tauri::async_runtime::spawn_blocking(move || {
+        run(window.app_handle(), &request, &window.state::<Jobs>())
+    })
+    .await
+    .map_err(|_| "Layanan terhenti.")?
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
   import { invoke } from '@tauri-apps/api/core';
   import { onMount, tick } from 'svelte';
   import { attachBar } from './bar-host';
@@ -12,6 +13,7 @@
     try { await invoke('open_settings_window'); }
     catch { notice = 'Asisten belum bisa dibuka.'; }
   }
+  let shortcutHint = $state('Alt + R + V');
   const desk = createMeeting();
   let model = $state.raw(desk.view());
   let rail: HTMLDivElement;
@@ -155,8 +157,10 @@
     window.addEventListener('mouseup', checkButtons, options);
     audio = createLocalAudio(browserAudio(), updateAudio, () => can() && (pointer === undefined || ownsCapture()));
     host = attachBar(rail, native, (value, message) => { ready = value; notice = message; }, suspend);
+    const status = native ? getCurrentWebviewWindow().listen<string>('voice:state', e => { shortcutHint = e.payload; }) : null;
     const expiry = setInterval(() => { if (desk.expire()) { silence(); refresh(); if (page === 'preview') show('answer'); } }, 250);
     return () => {
+      if (status) void status.then(off => off());
       destroyed = true; clearInterval(expiry); buttons.abort(); detach();
       desk.interrupt('Komponen dilepas.');
       void observeTeardown(audio, host);
@@ -173,7 +177,7 @@
       <strong>REVA</strong>
       {#if native}
         <span class="sub">ASISTEN</span>
-        <span class="grow">Suara · Transkrip · Tanya</span>
+        <span class="grow" role="status" title={shortcutHint}>{shortcutHint}</span>
         <button type="button" onclick={() => show('command')}>Simulasi rapat</button>
         <button type="button" class="primary" onclick={openDesk}>Buka asisten</button>
       {:else}

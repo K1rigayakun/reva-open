@@ -47,6 +47,11 @@ def run(job):
 
     op, lang = job["op"], job["lang"]
     try:
+        if op in ("shortcut", "wake"):
+            from wake import capture
+            sound = capture(root, op == "wake")
+            prompt = transcribe(sound, "command", lang, 0, True)
+            return reply("Perintah suara", prompt)
         if op == "record":
             import sounddevice as sd
             if not messagebox.askyesno("REVA · Mikrofon",
@@ -95,7 +100,7 @@ def run(job):
             elif not job["people"]:
                 result = "Groq · Tanpa pemisahan pembicara."
             return reply(result, text)
-        if op == "speak":
+        if op in ("speak", "read"):
             data, provider = synthesize(job["text"], voice_reference(lang), confirm)
             with sf.SoundFile(io.BytesIO(data)) as source:
                 if (source.format not in ("WAV", "MP3") or source.channels not in (1, 2)
@@ -108,6 +113,9 @@ def run(job):
                     out.writeframes(source.read(dtype="int16").tobytes())
             winsound.PlaySound(audio.getvalue(), winsound.SND_MEMORY | winsound.SND_NODEFAULT)
             return reply(provider + " · Selesai diputar.")
+        if op == "answer":
+            text, _ = answer("Gemini", job["text"], confirm, spoken=True)
+            return reply("Jawaban REVA", text)
         route = {"gemini": "Gemini", "deepseek": "DeepSeek"}[op]
         text, provider = answer(route, job["text"], confirm)
         return reply(provider + " · Draf untuk ditinjau.", text)

@@ -24,6 +24,8 @@ pub const BINDING_VERSION: &str = "0.61.3";
 pub enum Capability {
     /// Click-through overlay host and its cursor watcher (F-01, `poc`).
     OverlayHitTest,
+    /// State of the voice shortcut only.
+    VoiceShortcut,
     /// Executable names and ids of running processes (F-05, `process`).
     ProcessInventory,
     /// Topmost, opacity and parking of another application's window (`window`).
@@ -73,6 +75,12 @@ pub struct Binding {
 /// Every Windows API family Reva uses or plans to use. Rows below `Compiled` are the
 /// bindings `docs/API_VERIFICATION.md` still lists as unverified for compile and runtime.
 pub const BINDINGS: &[Binding] = &[
+    Binding {
+        capability: Capability::VoiceShortcut,
+        apis: "GetAsyncKeyState",
+        features: &["Win32_UI_Input_KeyboardAndMouse"],
+        evidence: Evidence::Compiled,
+    },
     Binding {
         capability: Capability::OverlayHitTest,
         apis: "GetCursorPos, GetClientRect, ScreenToClient, ClientToScreen, WindowFromPoint, \
