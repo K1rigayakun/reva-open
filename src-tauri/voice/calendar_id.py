@@ -11,7 +11,8 @@ def question(text):
     raw = re.sub(r"[^\w]+", " ", text.lower()).strip()
     return re.sub(r"^(?:(?:hei|hey|hai|hi|halo|oke|ok|haii|heyreva|heireva|reva|refa|riva|"
                   r"coba|tolong|sebutkan|jawab|kasih tahu|beri tahu|beritahu|aku mau tanya|"
-                  r"saya mau tanya|tanya|cek|dong|katakan|kamu tahu|kamu tau) )+", "", raw)
+                  r"saya mau tanya|(?:aku|saya) (?:mau|ingin) (?:tahu|tau)|tanya|cek|dong|"
+                  r"katakan|kamu tahu|kamu tau|kasih tau|beri tau|sebutin|boleh tahu|boleh tau) )+", "", raw)
 
 
 def fix_date(text):
@@ -37,12 +38,13 @@ def local_context():
 
 def date_answer(text, now=None):
     raw = question(fix_date(text))
-    if not re.search(r"\b(apa|berapa|apakah|berapakah|keberapa|apaan|brp|bulan|waktu|pukul|jam)\b", raw):
-        return None
     clock = now if now is not None else local_now()
+    # "Hari ini tanggal berapa" requests the date only. In "hari dan
+    # tanggal hari ini" the first "hari" explicitly asks for the weekday.
+    words = re.sub(r"\bhari ini (?=(?:dan |serta |sama |apa\b))", "hari ", raw)
     words = re.sub(r"\b(?:hari ini|pada saat ini|saat ini|sekarang|skrg|ini|ya|yah|sih|dong|deh|nih|"
                    r"tuh|lah|kan|kita|sudah|udah|lagi|masuk|di|waktu lokal|waktu setempat|"
-                   r"waktu indonesia barat|wib|dan|serta|nama|yang|tepatnya|sekarangnya|adalah)\b", " ", raw)
+                   r"waktu indonesia barat|wib|dan|serta|sama|nama|yang|tepatnya|sekarangnya|adalah)\b", " ", words)
     words = re.sub(r"\b(?:apa|berapa|apakah|berapakah|keberapa|apaan|brp|ke)\b", " ", words)
     words = re.sub(r"\b(hari|tanggal|bulan|tahun|jam|pukul|waktu)nya\b", r"\1", words)
     fields = set(words.split())
@@ -52,27 +54,31 @@ def date_answer(text, now=None):
         return None
     offset = next(iter(days), None)
     fields -= days
-    if not fields and "hari ini" in raw and re.search(r"\bhari ini (?:hari )?apa\b",raw):
+    if not fields and re.fullmatch(r"(?:apa|apakah) hari ini", raw):
         fields.add("hari")
     if not fields or not fields <= {"hari", "tanggal", "bulan", "tahun", "jam", "pukul", "waktu"}:
         return None
-    if not re.search(r"\b(apa|berapa|apakah|berapakah|keberapa|apaan|brp|sekarang|ini|besok|kemarin|lusa)\b", raw):
+    if not ({"hari", "tanggal"} <= fields or
+            re.search(r"\b(apa|berapa|apakah|berapakah|keberapa|apaan|brp|sekarang|ini|besok|kemarin|lusa)\b", raw)):
         return None
     time_requested = bool(fields & {"jam", "pukul", "waktu"})
     if time_requested and offset:
         return None
-    date = clock + timedelta(days=offsets.get(offset,0))
-    prefix = offset.capitalize() if offset else "Hari ini"
+    date = clock + timedelta(days=offsets.get(offset, 0))
     parts = []
-    if "tanggal" in fields or "hari" in fields:
-        parts.append(f"{prefix} {date_text(date)}")
-    elif "bulan" in fields:
-        label = f"Bulan {MONTH[date.month-1]} {date.year}"
-        if re.search(r"\b(?:ke|keberapa|berapa|berapakah)\b", raw):
-            label += f", bulan ke-{date.month}"
-        parts.append(label)
-    elif "tahun" in fields:
-        parts.append(f"Tahun {date.year}")
+    if "hari" in fields:
+        parts.append(DAY[date.weekday()])
+    if "tanggal" in fields:
+        parts.append(f"{date.day} {MONTH[date.month-1]} {date.year}")
+    else:
+        label = []
+        if "bulan" in fields:
+            numeric = re.search(r"\b(?:ke ?berapa|ke berapakah)\b", raw)
+            label.append(f"Bulan ke-{date.month}" if numeric else MONTH[date.month-1])
+        if "tahun" in fields:
+            label.append(str(date.year))
+        if label:
+            parts.append(" ".join(label))
     if time_requested:
-        parts.append(f"sekarang pukul {clock:%H:%M}")
-    return ". ".join(part[0].upper() + part[1:] for part in parts) + "." if parts else None
+        parts.append(f"{clock:%H:%M}")
+    return ", ".join(parts) + "." if parts else None
