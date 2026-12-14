@@ -1,0 +1,49 @@
+# Run the voice preview on Windows
+
+Use the Windows desktop build. The browser contains an offline demonstration. The assistant uses the real local adapter and credentials only in Tauri. This is a developer build. Keep the checkout and the trusted interpreter at their original locations. Changes to the Python scripts take effect on the next request.
+
+## Prepare the runtime
+
+Use 64-bit Python 3.13 with Tk, a working default input device and audio output. In PowerShell at the repository root, select your Python installation before compiling. Use the actual interpreter rather than an application alias or launcher.
+
+```powershell
+$env:REVA_PYTHON = (Get-Command python.exe).Source
+$voice = Join-Path $env:LOCALAPPDATA 'REVA\voice'
+New-Item -ItemType Directory -Force "$voice\assets" | Out-Null
+& $env:REVA_PYTHON -I -m pip install --target "$voice\deps" -r src-tauri\voice\requirements.txt
+```
+
+Create `routing.json` inside the local voice directory. Use your own authorized voice IDs for personal testing. The public repository contains no voice models or audio samples.
+
+```json
+{
+  "transcription": {
+    "command": "whisper-large-v3-turbo",
+    "meeting": "whisper-large-v3-turbo"
+  },
+  "voices": { "id": "", "en": "" }
+}
+```
+
+Use PowerShell 7 to run `tools/Kunci-REVA.ps1`. It saves individual keys to Windows Credential Manager. Groq handles audio recognition, Gemini answers voice commands, and Fish handles speech. Direct DeepSeek Flash is optional for typed requests. The two OpenRouter entries are separate credentials. The application never requires keys in the repository.
+
+## Optional local models
+
+Only download assets you have permission to use. Put the following under the local `assets` folder. Preserve the paths after extracting the two archives. Verify SHA-256 values before use.
+
+| Purpose | Upstream asset | SHA-256 |
+| --- | --- | --- |
+| Wake phrase | [GigaSpeech KWS archive](https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2) | `f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a` |
+| Segmentation | [Pyannote segmentation archive](https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2) | `24615ee884c897d9d2ba09bb4d30da6bb1b15e685065962db5b02e76e4996488` |
+| Two speakers | [ERes2Net](https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx) | `f1ee61be04000b50392a63442e5dd9feaea7e81dded494d3647cf1c3d88a1498` |
+| Three or more | [WeSpeaker](https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_resnet34_LM.onnx) | `ce2c5db3fb2c438f1d58de35577c951bc27ea0d41ef74968de4a480a1a59e39b` |
+
+## Use the desktop app
+
+Build using the README instructions in the same shell. Only run one instance. Choose **Buka asisten** and review session permissions. Safe Mode needs several seconds to check its state. Hold **Alt + R + V** together to start an Indonesian command. The shortcut checks those key states without intercepting other applications' shortcuts. The recording banner shows when to speak. A pause ends the recording. **Batal** cancels capture.
+
+**Aktifkan Hey Reva** starts continuous local keyword detection for this session. It continues with the settings panel closed. Select **Matikan Hey Reva** to stop it. Ambient voices can trigger it, so switch it off during private conversations. After activation, command audio goes to Groq, then the transcript goes to Gemini. Fish speaks the first 295 characters. Only the text answer is displayed if synthesis fails and the panel is open. This version answers questions and drafts content. It has no WhatsApp, calendar or file control through model output.
+
+Fish first uses the direct free route. On a quota response it can try [Fish S3 Pro free on OpenRouter](https://openrouter.ai/fish-audio/s3-pro%3Afree/). A second quota response can offer [S2.1 Pro](https://openrouter.ai/fish-audio/s2.1-pro) with a separate payment confirmation. Voice compatibility and model availability depend on the account. DeepSeek requests can offer paid OpenRouter Flash when the direct provider reports insufficient balance. Missing credentials, model errors and connection failures do not trigger paid retries.
+
+[Speaker evaluation](DIARIZATION.md) · [Action policy](KEBIJAKAN-TINDAKAN.md)

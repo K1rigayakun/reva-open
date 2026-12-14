@@ -2,6 +2,10 @@
 
 REVA is a Windows 11 desktop assistant in development. This repository starts with the native Tauri host, Svelte interface, layout engine, motion library and feature registry. Registry entries describe the planned product. They do not imply that a feature is available.
 
+## Voice preview
+
+[Set up voice and Alt + R + V](docs/VOICE.md) before compiling to enable the native voice adapter. The optional local wake phrase is Hey Reva. See [how the assistant handles consent](docs/KEBIJAKAN-TINDAKAN.md).
+
 ## Run from source
 
 Use Windows 11, WebView2, Visual Studio Build Tools with the Windows SDK and C++ tools, a current stable Rust MSVC toolchain, Node.js and the pnpm version pinned in package.json.

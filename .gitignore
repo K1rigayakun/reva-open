@@ -23,3 +23,7 @@ __pycache__/
 *.jsonl
 .vscode/
 .idea/
+routing.json
+*.m4a
+*.ogg
+*.tar.bz2
