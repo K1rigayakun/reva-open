@@ -1,5 +1,6 @@
 """Local wake phrase and command capture. No network or disk audio."""
-from collections import deque
+import threading
+import sys
 from pathlib import Path
 import os
 import time
@@ -35,7 +36,7 @@ class Listener:
         return False
 
 
-def capture(root, wake):
+def capture(root, wake, standby=False):
     import tkinter as tk
     import sounddevice as sd
     import webrtcvad
@@ -61,26 +62,32 @@ def capture(root, wake):
     tk.Button(banner, text="Batal", command=stop).pack(fill="x")
     vad = webrtcvad.Vad(2)
     samples = []
-    recent = deque(maxlen=5)
+    shortcut = threading.Event()
+    if standby and os.read(sys.stdin.fileno(), 1) != b"R":
+        raise UserError("Dibatalkan.")
+    if wake:
+        def wait_for_shortcut():
+            if os.read(sys.stdin.fileno(), 1) == b"R":
+                shortcut.set()
+        threading.Thread(target=wait_for_shortcut, daemon=True).start()
     try:
         with sd.RawInputStream(channels=1, samplerate=RATE, dtype="int16") as stream:
             if listener:
                 while True:
                     chunk, lost = stream.read(HOP)
                     if lost:
-                        listener = Listener()
-                        recent.clear()
+                        listener.stream = listener.kws.create_stream()
                         continue
                     block = np.frombuffer(chunk, dtype="<i2").astype("float32") / 32768
-                    recent.append(block)
-                    if listener.feed(block):
-                        samples.extend(recent)
+                    if shortcut.is_set() or listener.feed(block):
+                        # Never forward the wake phrase or the rolling input buffer.
                         break
             banner.deiconify()
             banner.update()
             start = time.monotonic()
             last = 0.0
             speech = 0
+            consecutive = 0
             while not stopped:
                 chunk, lost = stream.read(HOP)
                 if lost:
@@ -91,14 +98,20 @@ def capture(root, wake):
                 elapsed = time.monotonic() - start
                 active = sum(vad.is_speech(audio[j:j+320], RATE) for j in range(0,len(audio),320))
                 if active >= 2 and float(np.max(np.abs(block))) > 0.006:
-                    speech += 1
+                    consecutive += 1
+                    speech = max(speech, consecutive)
                     last = elapsed
+                else:
+                    consecutive = 0
+                label.config(text=f"Mendengarkan · {elapsed:.1f} dtk")
+                banner.update()
+                if stopped:
+                    break
                 if speech >= 5 and elapsed - last >= 1.1:
                     break
                 if (elapsed >= 5 and speech < 5) or elapsed >= 18:
                     break
-                label.config(text=f"Mendengarkan · {elapsed:.1f} dtk")
-                banner.update()
+            banner.update()
     finally:
         banner.destroy()
     if stopped or speech < 5:

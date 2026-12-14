@@ -1,9 +1,11 @@
-//! Native-only voice triggers. A renderer cannot synthesize a shortcut request.
-use super::{Jobs, Op, Reply, Request, cancel, lock, run};
+//! Global keyboard chord. Only the native service may request hands-free operations.
+use super::{Jobs, Op, Reply, Request, cancel, lock, run, trigger};
+use crate::app::AppCore;
+use crate::platform::windows::compat::{Capability, require};
 use std::{
     sync::atomic::{AtomicBool, Ordering::SeqCst},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tauri::{AppHandle, Emitter as _, Manager as _};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -14,13 +16,13 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 struct Control {
     enabled: AtomicBool,
     busy: AtomicBool,
-    queued: AtomicBool,
+    available: AtomicBool,
     exiting: AtomicBool,
     capture: Jobs,
 }
 
 fn down(key: VIRTUAL_KEY) -> bool {
-    // SAFETY: Read only the current high bit of the shortcut and its modifiers.
+    // SAFETY: Read just the high bit for this chord and its modifiers.
     unsafe { GetAsyncKeyState(i32::from(key.0)) < 0 }
 }
 
@@ -31,12 +33,15 @@ fn tell(app: &AppHandle, message: &str) {
 
 fn set_listening(app: &AppHandle, value: bool) {
     let state = app.state::<Control>();
-    state.enabled.store(value, SeqCst);
-    if !value {
-        state.queued.store(false, SeqCst);
-        cancel(&state.capture);
-    }
-    let _ = app.emit_to("settings", "voice:wake", value);
+    state
+        .enabled
+        .store(value && state.available.load(SeqCst), SeqCst);
+    cancel(&state.capture);
+    let _ = app.emit_to("settings", "voice:wake", ());
+}
+
+pub(super) fn interrupt_manual(app: &AppHandle) {
+    set_listening(app, false);
 }
 
 pub(super) fn control(app: &AppHandle, op: Op) -> Reply {
@@ -47,8 +52,10 @@ pub(super) fn control(app: &AppHandle, op: Op) -> Reply {
         _ => {}
     }
     let enabled = state.enabled.load(SeqCst);
-    let message = if enabled {
-        "Hey Reva · lokal"
+    let message = if !state.available.load(SeqCst) {
+        "Pintasan tidak tersedia"
+    } else if enabled {
+        "Menyiapkan Hey Reva…"
     } else {
         "Alt + R + V"
     };
@@ -61,13 +68,10 @@ pub(super) fn control(app: &AppHandle, op: Op) -> Reply {
     }
 }
 
-fn turn(app: &AppHandle, triggered: bool) -> Result<(), String> {
+fn turn(app: &AppHandle, mode: Op, epoch: u64) -> Result<(), String> {
     let state = app.state::<Control>();
     let execute = |op, text| {
-        if state.exiting.load(SeqCst)
-            || state.queued.load(SeqCst)
-            || (!triggered && !state.enabled.load(SeqCst))
-        {
+        if state.exiting.load(SeqCst) || state.capture.1.load(SeqCst) != epoch {
             return Err("Dihentikan.".to_owned());
         }
         let request = Request {
@@ -76,12 +80,9 @@ fn turn(app: &AppHandle, triggered: bool) -> Result<(), String> {
             people: 0,
             text,
         };
-        run(app, &request, &state.capture)
+        run(app, &request, &state.capture, epoch)
     };
-    let spoken = execute(
-        if triggered { Op::Shortcut } else { Op::Wake },
-        String::new(),
-    )?;
+    let spoken = execute(mode, String::new())?;
     let Some(prompt) = spoken.text else {
         if matches!(
             spoken.message.as_str(),
@@ -94,82 +95,99 @@ fn turn(app: &AppHandle, triggered: bool) -> Result<(), String> {
     };
     tell(app, "Sedang memproses…");
     let reply = execute(Op::Answer, prompt)?;
+    let private = reply.message == "Tampilkan saja";
     let answer = reply.text.ok_or(reply.message)?;
     let _ = app.emit_to("settings", "voice:answer", &answer);
+    if private {
+        tell(app, "Jawaban pribadi tersedia di panel.");
+        return Ok(());
+    }
     tell(app, "Membacakan jawaban…");
-    let text = answer.chars().take(295).collect();
-    let result = execute(Op::Read, text)?;
+    let result = execute(Op::Read, answer.chars().take(295).collect())?;
     tell(app, &result.message);
     Ok(())
 }
 
+fn handle_error(app: &AppHandle, mode: Op, error: &str) {
+    if matches!(mode, Op::Standby) && error.starts_with("dispatch/") {
+        return;
+    }
+    set_listening(app, false);
+    if error.starts_with("dispatch/") {
+        tell(app, "Periksa izin sesi dan mode aman");
+        if matches!(mode, Op::Shortcut) {
+            let show = app.clone();
+            let _open = tauri::async_runtime::spawn(async move {
+                let _ = crate::commands::open_settings_window(show).await;
+            });
+        }
+    } else {
+        tell(app, error);
+    }
+}
+
 fn poll(app: &AppHandle) {
     let state = app.state::<Control>();
-    let mut latched = false;
-    let mut first = true;
+    let mut latched = true;
+    let mut retry = Instant::now();
     while !state.exiting.load(SeqCst) {
         let alt = down(VK_MENU);
         let pressed = alt && down(VK_R) && down(VK_V);
         let triggered = pressed
             && !latched
-            && !first
             && !down(VK_CONTROL)
             && !down(VK_SHIFT)
             && !down(VK_LWIN)
             && !down(VK_RWIN);
-        first = false;
         latched = pressed;
+        let epoch = state.capture.1.load(SeqCst);
         let listening = state.enabled.load(SeqCst);
         let manual = lock(&app.state::<Jobs>().0).is_some();
-        if triggered && listening && !manual && state.busy.load(SeqCst) {
-            state.queued.store(true, SeqCst);
-            cancel(&state.capture);
-        }
-        if manual && listening {
-            set_listening(app, false);
-            tell(app, "Panggilan suara dijeda untuk tugas manual");
-        }
-        let triggered = triggered || (!state.busy.load(SeqCst) && state.queued.swap(false, SeqCst));
-        if !manual && (triggered || listening) && !state.busy.swap(true, SeqCst) {
-            let handle = app.clone();
-            tell(
-                app,
-                if triggered {
-                    "Membuka mikrofon…"
+        if triggered && state.busy.load(SeqCst) && !manual {
+            if trigger(&state.capture) {
+                tell(app, "Mendengarkan…");
+            } else {
+                tell(app, "Tunggu sampai REVA siap.");
+            }
+        } else if !manual && !state.busy.load(SeqCst) && (triggered || Instant::now() >= retry) {
+            retry = Instant::now() + Duration::from_millis(1200);
+            let configured = app
+                .state::<AppCore>()
+                .settings_snapshot()
+                .enabled_feature_ids
+                .contains(&61);
+            if triggered || listening || configured {
+                let mode = if triggered {
+                    Op::Shortcut
+                } else if listening {
+                    Op::Wake
                 } else {
-                    "Hey Reva · lokal"
-                },
-            );
-            let _worker = tauri::async_runtime::spawn_blocking(move || {
-                if let Err(err) = turn(&handle, triggered) {
-                    if handle.state::<Control>().queued.load(SeqCst) {
-                        handle.state::<Control>().busy.store(false, SeqCst);
-                        return;
-                    }
-                    set_listening(&handle, false);
-                    if err.starts_with("dispatch/") {
-                        tell(&handle, "Periksa izin sesi dan mode aman");
-                        if triggered {
-                            let show = handle.clone();
-                            let _open = tauri::async_runtime::spawn(async move {
-                                let _ = crate::commands::open_settings_window(show).await;
-                            });
-                        }
-                    } else {
-                        tell(&handle, &err);
-                    }
+                    Op::Standby
+                };
+                if triggered {
+                    tell(app, "Membuka mikrofon…");
                 }
-                handle.state::<Control>().busy.store(false, SeqCst);
-            });
-        } else if triggered && !manual && !listening {
-            tell(app, "Selesaikan atau hentikan proses suara dahulu");
+                if listening && !triggered {
+                    tell(app, "Hey Reva · lokal");
+                }
+                state.busy.store(true, SeqCst);
+                let handle = app.clone();
+                let _worker = tauri::async_runtime::spawn_blocking(move || {
+                    let state = handle.state::<Control>();
+                    if let Err(error) = turn(&handle, mode, epoch) {
+                        if state.capture.1.load(SeqCst) == epoch && !state.exiting.load(SeqCst) {
+                            handle_error(&handle, mode, &error);
+                        }
+                    }
+                    state.busy.store(false, SeqCst);
+                });
+            }
         }
-        thread::sleep(Duration::from_millis(if alt { 12 } else { 32 }));
+        thread::sleep(Duration::from_millis(if alt { 10 } else { 24 }));
     }
 }
 
 pub fn start(app: &AppHandle) -> std::io::Result<()> {
-    use crate::platform::windows::compat::{Capability, require};
     app.manage(Control::default());
     if require(Capability::VoiceShortcut).is_err() {
         return Ok(());
@@ -178,6 +196,7 @@ pub fn start(app: &AppHandle) -> std::io::Result<()> {
     thread::Builder::new()
         .name("reva-voice-keys".into())
         .spawn(move || poll(&handle))?;
+    app.state::<Control>().available.store(true, SeqCst);
     Ok(())
 }
 

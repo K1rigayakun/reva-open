@@ -106,11 +106,18 @@ def synthesize(text, voice, confirm):
     return send("Fish Pro", {**params, "model": PAID}), "OpenRouter · S2.1 Pro berbayar"
 
 
+def display_only(prompt, text):
+    # Conservative privacy check before any automatic TTS request.
+    sensitive = r"\b(otp|pin|password|sandi|rahasia|secret|token|rekening|kartu kredit|gaji|saldo|diagnosis|alamat|nomor telepon|ktp|nik|npwp|jangan (?:dibaca|diucap)|teks saja)\b|@|\d{6,}"
+    return bool(re.search(sensitive, prompt + "\n" + text, re.I))
+
+
 def answer(route, text, confirm, *, spoken=False):
     if not text.strip() or len(text.encode("utf8")) > 24000:
         raise UserError("Isi pertanyaan hingga 24.000 byte.")
     if route == "Gemini":
-        instruction = (
+        from calendar_id import local_context
+        instruction = local_context() + " Gunakan waktu ini apabila relevan. " + (
             "Kamu REVA, asisten pribadi. Jawab dalam bahasa pengguna. "
             "Kamu hanya dapat menyusun jawaban dan draf. Jangan mengaku sudah melakukan "
             "tindakan eksternal, membuka aplikasi atau membaca data yang tidak diberikan. "

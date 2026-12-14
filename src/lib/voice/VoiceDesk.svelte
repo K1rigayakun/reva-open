@@ -38,11 +38,14 @@
   }
 
   let wakeEnabled = $state(false);
+  let statusSequence = 0;
   let cooldown = $state(false);
   let timer: ReturnType<typeof setTimeout>;
   const wake = async (op: 'enable' | 'disable' | 'status') => {
+    const sequence = ++statusSequence;
     try {
       const state = await invoke<Result>('voice_action', { request: { op, text: '', lang: 'id', people: 0 } });
+      if (sequence !== statusSequence) return;
       wakeEnabled = state.text === 'true';
       if (op !== 'status') message = state.message;
     } catch { message = 'Status mikrofon belum diketahui.'; }
@@ -72,7 +75,7 @@
     const current = getCurrentWebviewWindow();
     const listeners = [
       current.listen<string>('voice:state', event => { message = event.payload; }),
-      current.listen<boolean>('voice:wake', event => { wakeEnabled = event.payload; }),
+      current.listen('voice:wake', () => { void wake('status'); }),
       current.listen<string>('voice:answer', event => { output = event.payload; }),
     ];
     invoke<Settings>('get_settings_snapshot').then(value => {
@@ -149,7 +152,7 @@
         <p>Kontrol Windows membantu mode aman memeriksa kapan fitur boleh dipakai. Cadangan yang memakai saldo OpenRouter tetap memerlukan izin.</p>
       </section>
     </div>
-    <p>Alt + R + V memulai perintah. Audio dikirim ke Groq, teks ke Gemini, lalu jawaban ke Fish. Tidak ada konfirmasi kedua untuk alur ini. Kata panggil dinyalakan terpisah.</p>
+    <p>Alt + R + V memulai perintah. Audio dikirim ke Groq, teks ke Gemini, lalu jawaban ke Fish. Tidak ada konfirmasi kedua untuk alur ini. Kata panggil dinyalakan terpisah. Jika kamu mengisi kunci OpenRouter gratis, cadangan Fish dapat mengirim naskah dan ID suara lewat OpenRouter saat kuota langsung habis.</p>
     <button class="primary" disabled={changing} onclick={setup}>Izinkan semua di atas untuk sesi ini</button>
     <button disabled={changing} onclick={() => configuring = false}>Pakai pilihan saya</button>
   {:else}
