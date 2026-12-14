@@ -204,8 +204,10 @@
       win.listen<PointerState>('voice:proximity', e => { if (!destroyed) proximity(e.payload); }),
       win.listen<string>('voice:reply', e => {
         if (destroyed) return;
-        reply = e.payload.length > 100 ? 'Transkrip di sisi kanan' : e.payload;
         clearTimeout(replyTimer);
+        if (!e.payload) { reply = ''; return; }
+        reply = Array.from(e.payload).length > 100 || e.payload.includes('\n')
+          ? 'Transkrip di sisi kanan' : e.payload;
         replyTimer = setTimeout(() => { reply = ''; }, 6300);
       })
     ] : [];

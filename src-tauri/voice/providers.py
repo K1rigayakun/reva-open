@@ -95,6 +95,9 @@ def synthesize(text, voice, confirm):
     except Unavailable as exc:
         if exc.status not in (402, 429):
             raise
+    # A stored key is not permission to share a script with a different service.
+    confirm("Kuota Fish langsung habis. Kirim naskah dan ID suara ini ke OpenRouter "
+            "satu kali untuk Fish S3 Pro gratis?", text)
     params = {"input": text, "voice": voice, "response_format": "mp3"}
     try:
         return send("Fish Free", {**params, "model": FREE}), "OpenRouter · S3 Pro gratis"
@@ -108,8 +111,11 @@ def synthesize(text, voice, confirm):
 
 def display_only(prompt, text):
     # Conservative privacy check before any automatic TTS request.
-    sensitive = r"\b(otp|pin|password|sandi|rahasia|secret|token|rekening|kartu kredit|gaji|saldo|diagnosis|alamat|nomor telepon|ktp|nik|npwp|jangan (?:dibaca|diucap)|teks saja)\b|@|\d{6,}"
-    return bool(re.search(sensitive, prompt + "\n" + text, re.I))
+    sensitive = (r"\b(otp|pin|password|sandi|rahasia|secret|token|rekening|kartu kredit|gaji|saldo|"
+                 r"diagnosis|alamat|nomor telepon|ktp|nik|npwp|api key|kunci api|kode verifikasi|"
+                 r"jangan (?:di)?(?:baca|ucap|suara|putar)(?:kan)?|teks (?:saja|aja)|tanpa suara|"
+                 r"text only|do not read aloud)\b|@|\d{6,}")
+    return bool(re.search(sensitive, " ".join((prompt + " " + text).split()), re.I))
 
 
 def answer(route, text, confirm, *, spoken=False):

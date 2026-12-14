@@ -110,6 +110,15 @@ impl Observer {
     }
 }
 
+/// Remove transient text as well as hiding its window. Never touch saved notes.
+pub(super) fn dismiss_reply(app: &AppHandle) {
+    let _ = app.emit_to("island", "voice:reply", "");
+    if let Some(panel) = app.get_webview_window("transcript") {
+        let _ = panel.emit_to("transcript", "voice:transcript", "");
+        let _ = panel.hide();
+    }
+}
+
 pub(super) fn transcript(app: &AppHandle, body: &str) -> Result<(), tauri::Error> {
     let (Some(island), Some(panel)) = (
         app.get_webview_window("island"),

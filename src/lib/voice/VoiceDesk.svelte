@@ -284,7 +284,7 @@
         <p>Kontrol Windows membantu mode aman memeriksa kapan fitur boleh dipakai. Cadangan yang memakai saldo OpenRouter tetap memerlukan izin.</p>
       </section>
     </div>
-    <p>Alt + R + V memulai perintah. Audio dikirim ke Groq, teks ke Gemini, lalu jawaban ke Fish. Tidak ada konfirmasi kedua untuk alur ini. Kata panggil dinyalakan terpisah. Jika kamu mengisi kunci OpenRouter gratis, cadangan Fish dapat mengirim naskah dan ID suara lewat OpenRouter saat kuota langsung habis.</p>
+    <p>Alt + R + V memulai perintah. Groq menyalin suara, Gemini menjawab dan Fish membacakan hasilnya. Kata panggil dinyalakan terpisah. Jika kuota Fish habis, REVA meminta izin sebelum mengirim naskah dan ID suara ke OpenRouter.</p>
     <button class="primary" disabled={changing} onclick={setup}>Izinkan semua di atas untuk sesi ini</button>
     <button disabled={changing} onclick={() => configuring = false}>Pakai pilihan saya</button>
   {:else}
@@ -337,7 +337,7 @@
           onclick={() => processInput('speak')}>Bacakan · Fish</button>
       </div>
     </section>
-    <p>Fish mencoba dua jalur gratis. Cadangan berbayar lewat OpenRouter perlu persetujuan terpisah. Batas suara 1.200 byte.</p>
+    <p>Fish digunakan lebih dulu. Cadangan gratis lewat OpenRouter perlu izin berbagi naskah dan ID suara. Biaya tambahan selalu perlu persetujuan terpisah. Batas suara 1.200 byte.</p>
     {#if output}
       <section class="editor result">
         <h3>Hasil terakhir</h3>

@@ -36,6 +36,9 @@ pub(super) fn tell(app: &AppHandle, message: &str) {
 
 pub(super) fn recording(app: &AppHandle, manual: bool, active: bool) {
     let state = app.state::<Control>();
+    if active {
+        super::display::dismiss_reply(app);
+    }
     if manual {
         state.manual_recording.store(active, SeqCst);
     } else {
@@ -156,9 +159,7 @@ fn poll(app: &AppHandle) {
         observer.sample(app);
         let escape = down(VK_ESCAPE);
         if escape && !escaping {
-            if let Some(panel) = app.get_webview_window("transcript") {
-                let _ = panel.hide();
-            }
+            super::display::dismiss_reply(app);
             if state.in_turn.load(SeqCst) {
                 cancel(&state.capture);
                 tell(app, "Dibatalkan.");
