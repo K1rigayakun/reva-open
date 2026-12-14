@@ -55,7 +55,7 @@ function localMinutes(h:string,m:string|undefined,period:string|undefined) {
 }
 
 // Parse only a stated clock time on the first line. No duration inferred from a title.
-function interval(title:string) {
+export function interval(title:string) {
   const local = title.toLowerCase().split(/\b(?:ingatkan|pengingat)\b/)[0];
   const zone=local.match(/\b(wib|wita|wit|utc|gmt)\b/)?.[0];
   if (zone && -new Date().getTimezoneOffset()!==({wib:420,wita:480,wit:540} as Record<string,number>)[zone]) return null;

@@ -15,6 +15,7 @@
   import { inboxRequest } from './inbox';
   import Agenda from './Agenda.svelte';
   import { agendaRequest } from './agenda';
+  import { clauses, followDate, inspectSteps, type Step } from './steps';
   import { tool,problem,type Target,type Note,type Doc } from './tools';
   import { contextualDocument,compareDocument,documentFormat,type Format } from './document';
   import './surface.css';
@@ -30,6 +31,8 @@
   type Results={files:Match[];limited:boolean;total:number};
   let reference=$state.raw<Doc|null>(null), matches=$state.raw<Results|null>(null);
   let searchName=$state(''), agendaPrompt=$state(''), localPrompt=$state(''), inboxPrompt=$state('');
+  let report=$state<Step[]>([]);
+  let focus:{day:Date|null;at:number}|null=null;
   async function selectMatch(id:number){
     if(pending)return;
     pending=true;error=undefined;
@@ -51,6 +54,7 @@
   }
   function clear(){
     matches=null;
+    report=[];
     status='';error=undefined;answer='';
   }
   function canMove(){
@@ -77,7 +81,7 @@
       try{target=hint||JSON.parse(stored||'{}')||{}}catch{target={}}
       version++;
     }
-    if(name==='today'){agendaPrompt='';when=new Date();void agenda()}
+    if(name==='today'){agendaPrompt='';when=new Date();focus={day:when,at:Date.now()};void agenda()}
     page=Object.hasOwn(titles,name)?name as Page:'ask';
     if(page==='ask'){await tick();input?.focus()}
   }
@@ -90,7 +94,7 @@
     if(ticket!==exitTicket)return;
     try{
       await voice('dismiss');
-      if(!park){inboxPrompt='';localPrompt='';doc=null;reference=null;prompt=last='';page='ask';target={};entries=[]}
+      if(!park){inboxPrompt='';localPrompt='';doc=null;reference=null;prompt=last='';page='ask';target={};entries=[];focus=null;clear()}
     }catch(e){leaving=false;status=problem(e)}
   }
   async function save(rows:string[][]){
@@ -104,6 +108,24 @@
     const text=value.trim(),q=text.toLowerCase();
     if(!text||!canMove())return;
     prompt='';
+    const now=new Date();
+    const follow=followDate(q,focus,now);
+    if(follow){
+      when=follow;agendaPrompt='agenda';page='today';focus={day:when,at:Date.now()};await agenda();return;
+    }
+    const steps=clauses(text);
+    if(steps.length){
+      page='ask';pending=true;
+      const ticket=exitTicket;
+      try{
+        const result=await inspectSteps(steps,doc,focus,now);
+        if(ticket===exitTicket){
+          report=result.steps;
+          focus=result.day?{day:result.day,at:Date.now()}:null;
+        }
+      }finally{pending=false;await tick();input?.focus()}
+      return;
+    }
     if(/(?:transkrip(?:sikan)?|salin)\s+(?:rekaman|rapat)\b/.test(q)){
       page='ask';pending=true;
       try{
@@ -138,7 +160,7 @@
       ||compare||/cek stok|tagihan ganda|arus kas|profil pelanggan|bandingkan pemasok|(?:catat|siapkan) pengeluaran (dari|berdasarkan)/.test(q)
       ||!!doc&&!/\b(terbaru|saat ini|terkini)\b/.test(q)&&(contextualDocument(q)||/poin|ringkas|rangkum|simpul|teks|tulisan|bacakan|isinya|batang|donat|lingkaran|perbandingan|komposisi|chart|alur/.test(q)));
     const date=!isDocument&&!internet&&agendaRequest(q);
-    if(date){when=date;agendaPrompt=q;page='today';await agenda();return}
+    if(date){when=date;focus={day:when,at:Date.now()};agendaPrompt=q;page='today';await agenda();return}
     page='ask';pending=true;
     try{
       if(isDocument){
@@ -218,7 +240,14 @@
     <div class="content preferences">{#key page}<VoiceDesk restore={()=>void restorePapers()} startInVoice={page==='voice'}/>{/key}</div>
   {:else if page==='ask'}
     <div class="content scroll">
-      {#if answer}<article>{answer}</article>
+      {#if report.length}
+        <ol class="steps" aria-label="Hasil pemeriksaan" aria-live="polite">
+          {#each report as step,index (index)}
+            <li><div class="line"><strong>{step.title}</strong><span>{step.state}</span></div>
+              <p>{step.detail}</p></li>
+          {/each}
+        </ol>
+      {:else if answer}<article>{answer}</article>
       {:else if matches}
         <h2>{matches.total ? matches.total+' dokumen' : 'Belum ditemukan'} · {searchName}</h2>
         <p>Dokumen, Unduhan dan Desktop atau folder pilihan{matches.limited?' · pencarian sebagian':''}</p>
@@ -277,4 +306,10 @@
  @media(max-width:600px){.workspace{padding:10px 14px;gap:7px}h1{font-size:16px}header button{max-height:30px}}
 
  .preferences{border-top:1px solid #ffffff1c;padding-top:14px}
+ .steps{margin:0;padding:0;list-style:none}
+ .steps li{padding:13px 3px;overflow-wrap:anywhere}
+ .steps li+li{border-top:1px solid #fff2}
+ .steps .line{justify-content:space-between;align-items:baseline}
+ .steps span{color:var(--reva-accent,#d4b0ff);font-size:13px;flex-shrink:0}
+ .steps p{white-space:pre-wrap;line-height:1.45;opacity:.88;color:inherit}
 </style>

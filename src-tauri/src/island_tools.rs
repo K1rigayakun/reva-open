@@ -35,6 +35,21 @@ fn access(
     .map_err(|e| e.code())
 }
 const SURFACE_WORDS: &[&str] = &[
+    "cek biaya",
+    "hitung biaya",
+    "cek pengeluaran",
+    "siapkan rapat",
+    "buat rapat",
+    "buatkan rapat",
+    "jadwalkan rapat",
+    "google meet",
+    "siapkan zoom",
+    "buatkan zoom",
+    "kalau besok",
+    "kalau lusa",
+    "besoknya",
+    "hari berikutnya",
+    "hari sebelumnya",
     "pesanan",
     "permintaan pelanggan",
     "janji pelanggan",
