@@ -376,7 +376,8 @@ pub async fn voice_action(window: WebviewWindow, request: Request) -> Result<Rep
                 message,
             }) = &result
             {
-                if text.chars().count() > 100
+                if !text.trim().is_empty()
+                    && message != "REVA_DOCUMENT"
                     && message != "Catatan lokal"
                     && message != "Tampilkan saja"
                 {

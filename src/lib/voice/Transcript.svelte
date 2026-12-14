@@ -36,14 +36,14 @@
   </aside>
 {/if}
 <style>
-  aside{display:flex;flex-direction:column;max-height:calc(100vh - 12px);margin:6px;padding:14px 17px 18px;
+  aside{box-sizing:border-box;width:calc(100vw - 12px);display:flex;flex-direction:column;max-height:calc(100vh - 12px);margin:6px;padding:14px 17px 18px;
     border:1px solid #ffffff66;border-radius:24px;color:#fbfbff;font:15px/1.5 'Segoe UI Variable','Segoe UI',sans-serif;
-    background:var(--reva-panel,linear-gradient(150deg,#414552e0,#191a24e6));box-shadow:inset 0 2px 9px #ffffff25}
+    background:var(--reva-panel,linear-gradient(150deg,#626978cc,#222634d6));box-shadow:var(--reva-bevel,inset 0 2px 9px #ffffff25)}
   header{display:flex;align-items:center;gap:9px;color:var(--reva-accent,#dfc2ff);font-size:13px;font-weight:650}
   header span{color:#e7e7f0;font-weight:400}
   button{cursor:pointer;display:grid;place-items:center;margin-left:auto;border:none;border-radius:50%;width:28px;height:28px;background:#ffffff12;color:inherit}
   button:hover{background:#ffffff24}
-  article{min-height:0;overflow:auto;margin-top:9px;padding-right:6px;white-space:pre-wrap;overflow-wrap:anywhere;scrollbar-width:thin;user-select:text}
+  article{scrollbar-gutter:stable;min-height:0;overflow:auto;margin-top:9px;padding-right:6px;white-space:pre-wrap;overflow-wrap:anywhere;scrollbar-width:thin;user-select:text}
   @media(prefers-reduced-motion:no-preference){
     aside{animation:arrive .33s cubic-bezier(.2,.84,.23,1) both}
     aside.closing{animation:leave .24s ease-in both}

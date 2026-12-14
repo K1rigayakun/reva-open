@@ -10,11 +10,27 @@ REVA is a Windows 11 desktop assistant in development. This repository starts wi
 
 Click the capsule to open the wheel, scroll to rotate it, and click the thin top strip to pin the expanded view. Choose **Pengaturan** to manage appearance, session permissions, API keys and voice. Screen colour sampling is opt-in. Windows process checks must complete before protected features become available.
 
-**Catatan** opens the latest quick note. Use the date field to link a note to the calendar. Save before dragging the dotted handle or choosing **Tempel**. Changes in a desktop note sync on save. **Lipat catatan** closes the paper and keeps the original. Quick notes use Windows account encryption. Exported text, Markdown and Excel files are ordinary unencrypted copies.
+**Kaca** draws a translucent surface with a curved rim and highlights that respond to the pointer. It works without screen capture. The highlights simulate the appearance of a lens. They cannot refract the windows behind the island. The optical effects in [Shu Ding's demo](https://github.com/shuding/liquid-glass) and [Kucukkanat's implementation](https://github.com/kucukkanat/liquid-glass) informed this design. **Bunglon** uses a sampled colour only when you allow it for the session.
+
+**Catatan** opens a quick note. Type and drag the dotted handle to your desktop or select **Tempel**. The paper saves edits automatically. **Lipat catatan** closes the paper and keeps the original. Start a dated note from the calendar. Local notes use Windows account encryption. Exported text, Markdown and Excel files are ordinary unencrypted copies.
+
+## Local assistant tools
+
+Open **Tanya** and try these requests.
+
+| Request | What happens |
+| --- | --- |
+| “Cek jadwal besok” | See dated notes, recurring entries and possible timing conflicts. This view uses local entries. |
+| “Riwayat keputusan” | Review saved decisions and preferences, their context and links. Check the proposed change before confirming it. |
+| “Pesanan” | Review customer requests, missing details, deadlines and handovers. Saving an order sends no message. |
+| “Rangkum kotak masuk” | Select a WhatsApp text export or an email file (`.eml`). These are snapshots. No account is connected, no read receipts are sent and replies stay in draft. |
+| “Cari dokumen laporan” | Search supported file names in the chosen location. The search has entry and time limits, so a missing result does not prove a file is absent. |
 
 Choose **Tanya** or use a voice command to request a document. Try “buka dokumen”, “ringkas yang tadi”, “tampilkan diagram lingkaran” and “jadikan Excel”. Select the file in the Windows dialog. Summaries extract passages or numeric extremes locally. Charts need categories followed by numeric data. The Gemini tool can request a view only. It receives the question through the configured assistant, never the selected file from this tool. Review the preview and select a new file name to export.
 
 Use the Python setup above for the local tools as well. Supported inputs are UTF-8 TXT, Markdown, CSV, TSV, searchable PDF, DOCX, PPTX and XLSX. The preview is limited to 12 MiB, 60,000 characters, 500 rows and 40 columns. It reads up to 40 PDF pages, 60 slides, the active workbook sheet or the first Word table. Scans require OCR. The original document is unchanged.
+
+Check the selected columns and source rows before relying on any comparisons or financial estimates. Editing creates a preview of changed text or values. Exporting that preview does not preserve workbook formulas or original formatting.
 
 ## Run from source
 

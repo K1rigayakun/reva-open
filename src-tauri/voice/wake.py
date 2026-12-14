@@ -11,7 +11,7 @@ MODEL = "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01"
 
 
 class Listener:
-    def __init__(self, threshold=0.11, boost=1.2):
+    def __init__(self, threshold=0.09, boost=1.35):
         import sherpa_onnx as sr
         root = Path(os.environ["LOCALAPPDATA"]) / "REVA" / "voice" / "assets" / MODEL
 
@@ -22,7 +22,7 @@ class Listener:
             tokens=str(root / "tokens.txt"), encoder=path("encoder"),
             decoder=path("decoder"), joiner=path("joiner"), num_threads=1,
             keywords_file=str(Path(__file__).with_name("hey-reva.txt")),
-            keywords_score=boost, keywords_threshold=threshold, max_active_paths=6)
+            keywords_score=boost, keywords_threshold=threshold, max_active_paths=8)
         self.stream = self.kws.create_stream()
 
     def feed(self, samples):
@@ -76,9 +76,11 @@ def capture(root, wake, standby=False):
                     sys.stdout.buffer.write(b"!armed\n")
                     sys.stdout.buffer.flush()
                 while True:
-                    chunk, lost = stream.read(HOP)
+                    chunk, lost = stream.read(320)
                     if lost:
                         listener.stream = listener.kws.create_stream()
+                        if shortcut.is_set():
+                            break
                         continue
                     block = np.frombuffer(chunk, dtype="<i2").astype("float32") / 32768
                     if shortcut.is_set() or listener.feed(block):

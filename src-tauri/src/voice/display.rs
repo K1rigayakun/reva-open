@@ -45,7 +45,7 @@ fn pointer(
     let island = app.get_webview_window("island")?;
     let position = island.outer_position().ok()?;
     let width = i32::try_from(island.outer_size().ok()?.width).ok()?;
-    let dpi = island.scale_factor().ok()?;
+    let dpi = monitor.scale_factor();
     let mut cursor = POINT::default();
     // SAFETY: The OS writes one point to a valid local on success.
     unsafe { GetCursorPos(&raw mut cursor) }.ok()?;
@@ -111,6 +111,8 @@ pub(super) struct Observer {
     last: Option<Pointer>,
     next: Instant,
     heartbeat: Instant,
+    origin: Option<PhysicalPosition<i32>>,
+    transfer: Option<Instant>,
 }
 
 impl Observer {
@@ -121,6 +123,8 @@ impl Observer {
             last: None,
             next: Instant::now(),
             heartbeat: Instant::now(),
+            origin: None,
+            transfer: None,
         }
     }
 
@@ -152,9 +156,33 @@ impl Observer {
         else {
             return;
         };
-        let Some(point) = pointer(app, &mut self.tabs, monitor) else {
+        // Move the host only while its contents are above the top edge.
+        // Re-evaluate the destination on each tick, including quick reversals.
+        let destination = *monitor.position();
+        if self.origin.is_some_and(|p| p != destination) {
+            let due = self.transfer.get_or_insert_with(|| {
+                let _ = app.emit_to("island", "island:transfer", true);
+                now + Duration::from_millis(225)
+            });
+            if now < *due {
+                return;
+            }
+        }
+        let Some(mut point) = pointer(app, &mut self.tabs, monitor) else {
+            if self.transfer.take().is_some() {
+                let _ = app.emit_to("island", "island:transfer", false);
+            }
             return;
         };
+        self.origin = Some(destination);
+        if self.transfer.take().is_some() {
+            // A cross-DPI move changes outer_size after the initial placement.
+            if let Some(corrected) = pointer(app, &mut self.tabs, monitor) {
+                point = corrected;
+            }
+            let _ = app.emit_to("island", "island:transfer", false);
+            self.last = None;
+        }
         if self.last != Some(point) || now >= self.heartbeat {
             // Restore the host's configured z-order without stealing focus.
             if let Some(bar) = app
@@ -196,16 +224,27 @@ pub(super) fn transcript(app: &AppHandle, body: &str) -> Result<(), tauri::Error
         return Ok(());
     };
     let area = monitor.work_area();
-    let size = panel.outer_size()?;
-    let x = area
-        .position
-        .x
-        .saturating_add_unsigned(area.size.width.saturating_sub(size.width + 22));
-    let y = area
-        .position
-        .y
-        .saturating_add_unsigned(area.size.height.saturating_sub(size.height).min(86));
-    panel.set_position(PhysicalPosition::new(x, y))?;
+    let place = || -> Result<(), tauri::Error> {
+        let size = panel.outer_size()?;
+        let x = area.position.x.saturating_add_unsigned(
+            area.size
+                .width
+                .saturating_sub(size.width.saturating_add(22)),
+        );
+        let y = area
+            .position
+            .y
+            .saturating_add_unsigned(area.size.height.saturating_sub(size.height).min(86));
+        panel.set_position(PhysicalPosition::new(x, y))
+    };
+    place()?;
+    // The first move can change the WebView's DPI. Fit and align again.
+    let size = tauri::LogicalSize::new(390., 460.).to_physical::<u32>(monitor.scale_factor());
+    panel.set_size(tauri::PhysicalSize::new(
+        size.width.min(area.size.width.saturating_sub(30).max(1)),
+        size.height.min(area.size.height.saturating_sub(16).max(1)),
+    ))?;
+    place()?;
     panel.set_ignore_cursor_events(false)?;
     panel.emit_to("transcript", "voice:transcript", body)?;
     panel.show()

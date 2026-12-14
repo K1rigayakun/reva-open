@@ -64,7 +64,7 @@ pub(super) fn recording(app: &AppHandle) {
     if !state.in_turn.swap(true, SeqCst) {
         stop_speech(app);
         armed(app, false);
-        super::display::dismiss_reply(app);
+        let _ = app.emit_to("island", "voice:reply", "");
     }
 }
 
@@ -73,9 +73,7 @@ pub(super) fn present(app: &AppHandle, answer: &str) {
         return;
     }
     let _ = app.emit_to("island", "voice:reply", answer);
-    if answer.chars().count() > 100 || answer.contains('\n') {
-        let _ = super::display::transcript(app, answer);
-    }
+    let _ = super::display::transcript(app, answer);
 }
 
 fn set_listening(app: &AppHandle, value: bool) {
@@ -332,7 +330,6 @@ fn poll(app: &AppHandle) {
         let mouse = down(VK_LBUTTON) || down(VK_RBUTTON);
         if mouse && !mouse_down && super::display::outside_app() {
             let _ = app.emit_to("island", "island:outside", ());
-            super::display::close_transcript(app);
         }
         mouse_down = mouse;
         let escape = down(VK_ESCAPE);

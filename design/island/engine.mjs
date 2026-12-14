@@ -135,7 +135,11 @@ function geometry(m,t){
  return {rect,velocity}
 }
 function addFace(a,t,first){
- if(face&&face.markup===a.content&&face.css===a.css)return;
+ if(face&&face.markup===a.content&&face.css===a.css){
+   // Wheel and hover share buttons, but have different extents.
+   face.n.style.width=a.width+'px';face.n.style.height=a.height+'px';
+   return;
+ }
  if(face){
    face.n.inert=true;face.n.removeAttribute('id');
    face.n.querySelectorAll('[id]').forEach(n=>n.removeAttribute('id'));
@@ -177,7 +181,7 @@ function show(next){
  clearTimeout(foldTimer);clearTimeout(timer);timer=undefined;
  const t=now();start=t;revision++;
  const first=!bodyMotion;
- if(next==='wheel'||next==='wide'||next==='calendar')void tint();
+ if(next!=='hidden'&&material==='adaptive'&&now()>nextSample)void tint();
  const leavingWheel=state==='wheel'&&next!=='wheel';state=next;drawPage(next);const a=parts[0];
  if(!a)throw Error('Tampilan tidak dikenal '+next);
  const to=[a.y,a.width,a.height],g=first?{rect:to.slice(),velocity:[0,0,0]}:geometry(bodyMotion,t);
@@ -199,7 +203,7 @@ function show(next){
  for(const p of parts.slice(1)){
    const entry=install(p,t,panes.get(p.k));if(gather&&entry.base===0)entry.at+=610;panes.set(p.k,entry);
  }
- if((next==='tiny'||next==='hidden')&&material==='adaptive')clearTint();
+ if(next==='hidden'&&material==='adaptive')clearTint();
  scene.classList.remove('concealed');
  if(next==='reply')face.n.querySelector('.response').textContent=shortReply;
  scene.dataset.state=next;
@@ -356,6 +360,41 @@ function outlineOf(b,t){
  path.closePath();return path
 }
 
+// A curved meniscus around the actual moving path. The environment is an
+// analytic softbox, never a screenshot of the desktop. No idle animation.
+let light=.36;
+function lens(path,box){
+ const {x,y,w,h}=box;
+ const edge=Math.min(7,h*.13);
+ const cx=x+w*light;
+ ctx.save();
+ ctx.clip(path);
+ const bevel=ctx.createLinearGradient(x,y,x+w*.25,y+h*2);
+ bevel.addColorStop(0,'#e8faff95');bevel.addColorStop(.19,'#a1b5fa13');
+ bevel.addColorStop(.46,'#1d335027');bevel.addColorStop(.79,'#daf7ff75');
+ bevel.addColorStop(1,'#798aba13');
+ ctx.strokeStyle=bevel;ctx.lineWidth=edge*2;ctx.stroke(path);
+ const rim=ctx.createLinearGradient(x+w*.13,y,x+w*.13+8,y+h);
+ rim.addColorStop(0,'#ffffffca');rim.addColorStop(.08,'#dffaff18');
+ rim.addColorStop(.19,'#07132924');rim.addColorStop(.7,'#4f6d9020');
+ rim.addColorStop(.92,'#101b3319');rim.addColorStop(1,'#fcffffaf');
+ ctx.strokeStyle=rim;ctx.lineWidth=edge;ctx.stroke(path);
+ // Bend each edge highlight with the surface normal. Refraction through
+ // the curved shell shifts the reflected band toward the opposite edge.
+ for(const sign of [-1,1]){
+   const side=sign===1?x+w:x, radius=h/2;
+   const d=sign===1?light:1-light;
+   const arc=ctx.createRadialGradient(side-sign*radius,y+radius,Math.max(0,radius-edge*1.55),side-sign*radius,y+radius,radius);
+   arc.addColorStop(0,'#a6d6ff00');arc.addColorStop(.45,'#4371a01c');
+   arc.addColorStop(.84,'rgba(205,240,255,'+(.12+.24*d)+')');
+   arc.addColorStop(1,'#ffffff60');ctx.fillStyle=arc;
+   ctx.fillRect(side-(sign===1?radius:0),y,radius,h);
+ }
+ const glow=ctx.createRadialGradient(cx,y,0,cx,y,Math.max(34,w*.36));
+ glow.addColorStop(0,'#ffffffc9');glow.addColorStop(.55,'#e5f6ff44');glow.addColorStop(1,'#ffffff00');
+ ctx.strokeStyle=glow;ctx.lineWidth=3.2;ctx.stroke(path);
+ ctx.restore()
+}
 function paint(time){
  raf=0;draws++;
  const t=reduced.matches?start+4000:time;
@@ -415,9 +454,9 @@ function paint(time){
    if(k>0&&k<.9999)drop(p,k,box,x,y,body,shine,spots);
  }
  const color=ctx.createLinearGradient(0,box.y,0,box.y+Math.max(58,h));
- if(material==='glass'){color.addColorStop(0,'#797d90');color.addColorStop(.24,'#303341');color.addColorStop(.75,'#141724');color.addColorStop(1,'#404358')}
+ if(material==='glass'){color.addColorStop(0,'#fbfdff');color.addColorStop(.21,'#61708a');color.addColorStop(.51,'#47546c');color.addColorStop(.85,'#283953');color.addColorStop(1,'#c0e4ff')}
  else {const ink=getComputedStyle(scene).getPropertyValue('--ink');color.addColorStop(0,ink);color.addColorStop(1,ink)}
- ctx.save();ctx.globalAlpha=material==='glass'?.69:1;
+ ctx.save();ctx.globalAlpha=material==='glass'?.42:material==='adaptive'?.86:1;
  ctx.fillStyle=color;
  const pixel=ctx.canvas.width/1120;
  ctx.shadowColor='#26316525';ctx.shadowBlur=7*pixel;ctx.shadowOffsetY=3*pixel;
@@ -431,6 +470,7 @@ function paint(time){
  const gloss=ctx.createLinearGradient(0,box.y,0,box.y+h);
  gloss.addColorStop(0,'#ffffffce');gloss.addColorStop(.45,'#dddfff32');gloss.addColorStop(1,'#eeeeff6a');
  ctx.strokeStyle=gloss;ctx.lineWidth=1;ctx.beginPath();
+ if(material==='glass')lens(body,box);
  if(!attached)ctx.stroke(mainShape);
  for(const b of boxes.values())if(b.n){const width=b.n.offsetWidth;if(b.n.classList.contains('gear'))b.x-=width-b.w;b.w=width}
  for(let i=waves.length-1;i>=0;i--){
@@ -500,7 +540,7 @@ function proximity(p){
    clearTimeout(coverageTimer);
    covered=p.covered;
    coverageTimer=setTimeout(()=>{
-     if(!pinned&&!presenting&&!settingsOpen&&!underPointer()&&['tiny','hidden'].includes(state)&&state!==folded())show(folded())
+     if(!pinned&&!presenting&&!settingsOpen&&!underPointer()&&state==='tiny'&&folded()==='hidden')show('hidden')
    },covered?90:1250);
  }
  if(!moved)return;
@@ -666,6 +706,11 @@ function spin(dir){
 listen(document,'pointermove',e=>{
  if(lab)return;
  const x=e.clientX,y=e.clientY,t=e.timeStamp,n=e.target.closest('.glass');
+ if(n===shell&&material==='glass'&&!reduced.matches){
+   const bounds=shell.getBoundingClientRect();
+   const next=.18+.64*clamp((x-bounds.left)/bounds.width);
+   if(Math.abs(next-light)>.016){light=next;wake()}
+ }
  if(drag&&Math.abs(drag.y-y)>30){spin(Math.sign(drag.y-y));drag.y=y;cancelClick=true}
  if(last&&n&&n!==last.n&&t-last.t<115&&e.pointerType==='mouse'&&!drag){
    const dt=Math.max(3,t-last.t)/1000;
@@ -683,7 +728,7 @@ listen(document,'pointerdown',e=>{
 });
 for(const type of ['pointerup','pointercancel','blur'])listen(window,type,()=>drag=null);
 listen(shell,'pointerenter',e=>{
- if(lab||state==='hidden'||e.pointerType==='touch')return;
+ if(lab||state==='hidden'||root.hasAttribute('data-transfer')||e.pointerType==='touch')return;
  overStrip=true;approach()
 });
 listen(shell,'pointerleave',()=>{overStrip=false;depart()});
@@ -703,9 +748,20 @@ listen(window,'storage',e=>{
  if(e.key==='reva.monitor'||e.key==='reva.avoidTabs')monitorPreferences();
  if(['reva.look','reva.tint','reva.idle','reva.avoidTabs'].includes(e.key))look();
 });
-let tintPass=0;
+let tintPass=0, sampled='', nextSample=0, flying, sampling=false;
+function transfer(leaving){
+ clearTimeout(flying);
+ if(leaving){
+   root.setAttribute('data-transfer','');
+   host.sync();
+   return;
+ }
+ root.removeAttribute('data-transfer');
+ layout();
+ flying=setTimeout(()=>{host.sync();void tint()},reduced.matches?0:325)
+}
 function clearTint(){
- shareTone();tintPass++;scene.style.removeProperty('--ink');scene.style.removeProperty('--tone');
+ sampled='';shareTone();tintPass++;scene.style.removeProperty('--ink');scene.style.removeProperty('--tone');
  if(material==='adaptive'&&bodyMotion&&state!=='tiny')wake()
 }
 function look(){
@@ -717,23 +773,26 @@ function look(){
  }
  if(!bodyMotion)return;
  if(['tiny','hidden'].includes(state)&&state!==folded())show(folded());
- else if(state!=='hidden'){wake();if(material==='adaptive'&&state!=='tiny')void tint()}
+ else if(state!=='hidden'){wake();if(material==='adaptive')void tint()}
 }
 async function tint(){
- if(material!=='adaptive'||document.hidden)return;
+ if(sampling||material!=='adaptive'||document.hidden||root.hasAttribute('data-transfer'))return;
+ sampling=true;
  const pass=++tintPass;
  try{
   const rgb=await invoke('island_tint');
-  if(pass!==tintPass||state==='hidden'||state==='tiny'||material!=='adaptive'||document.hidden)return;
-  shareTone(rgb);
+  if(pass!==tintPass||state==='hidden'||material!=='adaptive'||document.hidden)return;
+  if(sampled===rgb.join(','))return;
+  sampled=rgb.join(',');shareTone(rgb);
   const tone='rgb('+rgb.join(',')+')';scene.style.setProperty('--ink',tone);scene.style.setProperty('--tone',tone);wake()
- }catch{if(pass===tintPass)clearTint()}
+ }catch{if(pass===tintPass&&sampled)clearTint()}finally{sampling=false}
 }
 strip.setAttribute('aria-pressed',String(pinned));
 look();layout();show(rest());
 const events={
- 'safe-mode:changed':e=>{if(e.mode!=='inactive'&&material==='adaptive')clearTint()},
- 'permission:status-changed':e=>{if(e.permission==='screen_capture_or_display_sampling'&&material==='adaptive')clearTint()},
+ 'island:transfer':transfer,
+ 'safe-mode:changed':e=>{if(material==='adaptive'){if(e.mode!=='inactive')clearTint()}},
+ 'permission:status-changed':e=>{if(e.permission==='screen_capture_or_display_sampling'&&material==='adaptive'&&e.state!=='granted')clearTint()},
  'voice:armed':v=>{scene.classList.toggle('armed',!!v);shell.setAttribute('aria-label',v?'REVA · Hey Reva aktif':'REVA')},
  'voice:warning':notify,
  'island:reveal':()=>{if(!presenting&&!settingsOpen&&['idle','tiny','hidden','wide'].includes(state))void panel('wheel')},
@@ -755,7 +814,12 @@ const events={
  'voice:reply':respond,
  'island:escape':()=>{if(expanded()||state==='reply'||presenting)closeSurfaces()},
  'island:outside':()=>{if(expanded()||settingsOpen||presenting||state==='reply')closeSurfaces(true)},
- 'voice:proximity':proximity,
+ 'voice:proximity':p=>{
+   proximity(p);
+   if(material==='adaptive'&&state!=='hidden'&&now()>nextSample){
+     nextSample=now()+950;void tint()
+   }
+ },
  'assistant:request':p=>void open(p),
  'notes:changed':()=>{if(state==='calendar')void readDay()},
  'assistant:open':p=>{
@@ -766,5 +830,5 @@ const events={
  }
 };
 const minute=setInterval(()=>{const clock=shell.querySelector('.clock');if(clock&&clock.textContent!==timeString())clock.textContent=timeString()},15000);
-return {events,dispose(){stop.abort();cancelTransition();clearTimeout(hitTimer);clearTimeout(coverageTimer);host.destroy();clearInterval(minute);clearTimeout(timer);clearTimeout(foldTimer);clearTimeout(replyTimer);cancelAnimationFrame(raf);face?.tl.cancel()}}
+return {events,dispose(){clearTimeout(flying);stop.abort();cancelTransition();clearTimeout(hitTimer);clearTimeout(coverageTimer);host.destroy();clearInterval(minute);clearTimeout(timer);clearTimeout(foldTimer);clearTimeout(replyTimer);cancelAnimationFrame(raf);face?.tl.cancel()}}
 }

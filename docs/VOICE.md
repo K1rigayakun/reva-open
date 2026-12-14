@@ -55,7 +55,11 @@ Build using the README instructions in the same shell. Choose **Pengaturan → S
 
 **Hey Reva** starts with voice access and works with the panel closed. Disable it for private conversations. Ambient sound can trigger the detector. Only the command following the trigger goes to Groq. **Alt + R + V** also starts a command. A pause of roughly two seconds ends a spoken request. Commands have a one-minute limit. **Esc** stops recording or playback. Use another wake phrase or the shortcut to interrupt speech.
 
-A long answer appears as a scrollable transcript on the right when narration starts. Fish receives only a short introduction for long answers. If speech fails the text stays available. A sensitive answer can be displayed silently.
+The transcript opens on the right when narration starts. It stays available after playback and when you switch applications. Close it with the × button. A new answer can replace it. Fish receives only a short introduction for long answers. If speech fails the text stays available. A sensitive answer can be displayed silently.
+
+## Public searches
+
+“Cari belajar Excel di YouTube” opens the results in the default browser. YouTube receives the search terms. For current events, try “Jelaskan tren penjualan terbaru Indonesia”. REVA sends the public topic to Google News and can send the question and up to five dated headlines to Gemini. The answer includes links to check the reporting. The summary covers headlines only. Avoid including confidential details in search requests. The filters cannot identify every private term.
 
 Ask for **Transkrip rapat terakhir** to transcribe audio. With local file permission, REVA considers WAV, FLAC, MP3 and OGG recordings from the last day in `Documents/Zoom` and `Documents/REVA/Rapat`, including one subfolder. If no supported recording is available the assistant asks for a file. Confirm participant consent and the file before upload. This does not automatically record live meetings.
 

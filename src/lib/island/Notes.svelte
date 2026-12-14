@@ -17,15 +17,19 @@
   let ready=$state(false),busy=$state(false), preview=$state(false), closing=$state(false);
   let error=$state<unknown>(), feature=$state(236), message=$state(''), search=$state('');
   let editor=$state<HTMLTextAreaElement>(), retry=()=>{}, seq=0;
-  let drag:{x:number;y:number}|null=null;
+  type Pull={x:number;y:number;id:number;started:boolean;cancelled:boolean};
+  let drag:Pull|null=null, autosave:ReturnType<typeof setTimeout>|undefined;
+  let writing:Promise<void>|undefined, saving=$state(false), moving=$state(false);
+  let carried=$state<{x:number;y:number}|null>(null);
   let dirty=$derived(ready&&JSON.stringify(current)!==saved);
   let shown=$derived(all.filter(n=>(n.text+' '+n.day+' '+n.link).toLowerCase().includes(search.trim().toLowerCase()))
     .sort((a,b)=>Number(b.pinned)-Number(a.pinned)||b.updated-a.updated));
-  $effect(()=>changed(dirty));
+  $effect(()=>changed(dirty||saving));
   function select(n:Note,force=false){
-    if((dirty||busy)&&!force){message='Simpan atau batalkan perubahan dulu.';return}
+    if((dirty||busy||saving||moving)&&!force){message='Tunggu sebentar sampai catatan tersimpan.';return}
+    clearTimeout(autosave);autosave=undefined;
     current={...n};saved=JSON.stringify(current);error=undefined;message='';preview=false;ready=true;
-    void tick().then(()=>{editor?.focus();editor?.setSelectionRange(n.text.length,n.text.length)});
+    if(!floatingId)void tick().then(()=>{editor?.focus();editor?.setSelectionRange(n.text.length,n.text.length)});
   }
   function failure(e:unknown,id:number,again:()=>void){
     feature=id;error=e;retry=again;message='';
@@ -34,7 +38,8 @@
     const ticket=++seq;
     try{
       const rows=(await tool<Note[]>('list',{id:floatingId})).filter(n=>
-        n && (floatingId ? n.id===floatingId : n.day===calendarDay));
+        n && !['REVA:memory:v1','REVA:order:v1'].includes(n.link)
+          && (floatingId ? n.id===floatingId : n.day===calendarDay));
       if(ticket!==seq)return;
       all=rows;
       if(initial){
@@ -44,61 +49,103 @@
         if(target.text)saved=JSON.stringify({...current,text:''});
       }else{
         const next=rows.find(n=>n.id===current.id);
-        if(next&&next.revision!==current.revision&&!busy){
+        if(next&&next.revision!==current.revision&&!busy&&!saving){
           if(dirty)message='Versi baru tersedia. Batalkan untuk memuatnya.';
           else select(next,true);
         }
       }
     }catch(e){failure(e,236,()=>void refresh(initial))}
   }
-  async function save(){
-    if(!ready||busy||!current.text.trim())return;
-    busy=true;error=undefined;
+  // Schedule only user edits. A suggestion arriving from the assistant stays a draft.
+  function edited(){
+    clearTimeout(autosave);
+    message='';
+    autosave=setTimeout(()=>void save(),460);
+  }
+  async function persist(){
+    const snapshot=$state.snapshot(current);
+    saving=true;error=undefined;
     try{
-      if(calendarDay&&!current.day){message='Pilih tanggal agenda.';return}
-      const record=await tool<Note>('save',$state.snapshot(current));
-      select(record,true);
-      message='Tersimpan';void refresh();
-    }catch(e){failure(e,236,save);void refresh()}
-    finally{busy=false}
+      const record=await tool<Note>('save',snapshot);
+      if(current.id!==snapshot.id)return;
+      // Keep the caret, trailing spaces and any typing that arrived during the write.
+      current.revision=record.revision;
+      current.updated=record.updated;
+      saved=JSON.stringify({...snapshot,revision:record.revision,updated:record.updated});
+      all=[record,...all.filter(n=>n.id!==record.id)];
+      message=dirty||floatingId?'':'Tersimpan';
+    }catch(e){failure(e,236,()=>void save());void refresh()}
+    finally{saving=false;writing=undefined}
+  }
+  async function save(){
+    clearTimeout(autosave);autosave=undefined;
+    const id=current.id;
+    if(writing){
+      await writing;
+      if(error||current.id!==id)return;
+    }
+    if(!ready||!dirty||busy||writing||!current.text.trim())return;
+    if(calendarDay&&!current.day){message='Pilih tanggal agenda.';return}
+    writing=persist();
+    await writing;
   }
   async function exportAs(op:'txt'|'md'){
-    if(busy)return;
+    if(busy||saving)return;
     busy=true;error=undefined;
+    const resume=autosave!==undefined;
     try{message=await tool<string>(op,{text:current.text,id:current.id})}
     catch(e){failure(e,32,()=>void exportAs(op))}
-    finally{busy=false}
+    finally{busy=false;if(dirty&&resume)edited()}
   }
-  async function detach(){
-    if(busy||!ready)return;
+  async function detach(pull?:Pull){
+    if(busy||moving||!ready)return;
     if(!current.text.trim()){message='Tulis sesuatu untuk ditempel.';return}
-    if(dirty||!current.revision){
-      await save();
-      if(dirty||!current.revision||error){retry=()=>void detach();return}
+    const key='reva.paper.'+current.id, previous=localStorage.getItem(key);
+    moving=true;
+    try{
+      if(dirty||saving){
+        await save();
+        if(dirty||!current.revision||error){retry=()=>void detach();return}
+      }
+      if(pull?.cancelled||!current.revision)return;
+      error=undefined;
+      await paper(current.id,pull?'carry':'open');
+      message='Ditempel di layar';
+    }catch(e){
+      if(e==='Operasi dibatalkan.'&&pull){
+        if(previous===null)localStorage.removeItem(key);
+        else localStorage.setItem(key,previous);
+        message='Penempatan dibatalkan.';
+      }else failure(e,211,()=>void detach());
     }
-    error=undefined;
-    try{await paper(current.id,'open');message='Ditempel di layar'}
-    catch(e){failure(e,211,detach)}
+    finally{moving=false;carried=null}
   }
   function begin(e:PointerEvent){
-    if(e.button!==0)return;
-    if(floatingId){void paper(floatingId,'drag').catch(e=>message=problem(e));return}
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);drag={x:e.screenX,y:e.screenY};
+    if(e.button!==0||!ready||moving||closing||!e.isPrimary)return;
+    if(floatingId){
+      void paper(floatingId,'drag').catch(e=>message=problem(e));
+      return;
+    }
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    drag={x:e.clientX,y:e.clientY,id:e.pointerId,started:false,cancelled:false};
   }
   function move(e:PointerEvent){
-    if(!drag)return;
-    const grip=e.currentTarget as HTMLElement;
-    grip.style.setProperty('--pull',Math.min(1,Math.hypot(e.screenX-drag.x,e.screenY-drag.y)/55).toString());
+    if(!drag||drag.id!==e.pointerId)return;
+    if(!drag.started&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>6){
+      drag.started=true;
+      void detach(drag);
+    }
+    if(drag.started&&moving)carried={x:e.clientX,y:e.clientY};
   }
   function release(e:PointerEvent){
-    const pull=drag;
+    if(!drag||drag.id!==e.pointerId)return;
+    drag.cancelled=e.type==='pointercancel';
+    carried=null;
     drag=null;
-    (e.currentTarget as HTMLElement).style.removeProperty('--pull');
-    if(pull&&Math.hypot(e.screenX-pull.x,e.screenY-pull.y)>30)void detach();
   }
   async function fold(){
-    if(busy)return;
-    if(dirty){await save();if(dirty||error)return}
+    if(busy||closing)return;
+    if(dirty||saving){await save();if(dirty||error||saving)return}
     closing=true;
     if(!matchMedia("(prefers-reduced-motion: reduce)").matches)await new Promise(resolve=>setTimeout(resolve,320));
     const key='reva.paper.'+floatingId;
@@ -106,17 +153,25 @@
     localStorage.removeItem(key);
     try{await paper(floatingId,'close')}catch(e){if(previous)localStorage.setItem(key,previous);closing=false;message=problem(e)}
   }
+  function escape(e:KeyboardEvent){
+    if(e.key!=='Escape'||!drag)return;
+    drag.cancelled=true;drag=null;carried=null;
+  }
   onMount(()=>{
     const position=floatingId?listen<{x:number;y:number}>('paper:place',e=>{
       if(!closing)localStorage.setItem('reva.paper.'+floatingId,JSON.stringify([e.payload.x,e.payload.y]));
     }):undefined;
     if(position)void position.then(()=>paper(floatingId,'locate')).catch(e=>message=problem(e));
     const sub=listen('notes:changed',()=>void refresh());
+    const lifted=floatingId?undefined:listen<string>('paper:lifted',e=>{
+      if(e.payload===current.id){carried=null;drag=null}
+    });
     void refresh(true);
-    return ()=>{seq++;if(position)void position.then(off=>off());void sub.then(off=>off())};
+    return ()=>{seq++;clearTimeout(autosave);if(position)void position.then(off=>off());if(lifted)void lifted.then(off=>off());void sub.then(off=>off())};
   });
 </script>
 
+<svelte:window onkeydown={escape}/>
 <div class="notebook" class:floating={!!floatingId} class:closing class:surface={!!floatingId} style:--paper={colors[current.color]}>
   {#if !floatingId}
     <aside>
@@ -135,16 +190,16 @@
   {/if}
   <section>
     <div class="line tools">
-      <button class="grip" aria-label={floatingId?'Geser catatan':'Tarik catatan ke desktop'} onpointerdown={begin} onpointermove={move} onpointerup={release} onpointercancel={e=>{drag=null;e.currentTarget.style.removeProperty("--pull")}}><i></i></button>
+      <button class="grip" aria-label={floatingId?'Geser catatan':'Tarik catatan ke desktop'} onpointerdown={begin} onpointermove={move} onpointerup={release} onpointercancel={release}><i></i></button>
       {#each Object.keys(colors) as c (c)}
-        <button class="swatch" style:background={colors[c]} aria-label={labels[c]} aria-pressed={current.color===c} disabled={!ready||busy} onclick={()=>current.color=c}></button>
+        <button class="swatch" style:background={colors[c]} aria-label={labels[c]} aria-pressed={current.color===c} disabled={!ready||busy||closing} onclick={()=>{current.color=c;edited()}}></button>
       {/each}
       <span class="grow"></span>
       {#if floatingId}
         <button disabled={busy} onclick={fold} aria-label="Lipat catatan"><IslandIcon name="down"/></button>
       {:else}
-        <button aria-pressed={current.pinned} disabled={!ready||busy} onclick={()=>current.pinned=!current.pinned}>{current.pinned?'Disematkan':'Sematkan'}</button>
-        <button disabled={!ready||busy} onclick={detach}>Tempel</button>
+        <button aria-pressed={current.pinned} disabled={!ready||busy} onclick={()=>{current.pinned=!current.pinned;edited()}}>{current.pinned?'Disematkan':'Sematkan'}</button>
+        <button disabled={!ready||busy||moving} onclick={()=>void detach()}>Tempel</button>
       {/if}
     </div>
     {#if preview}
@@ -155,31 +210,39 @@
         {/each}
       </div>
     {:else}
-      <textarea aria-label="Isi catatan" bind:this={editor} bind:value={current.text} maxlength="16000" disabled={!ready||busy} placeholder={calendarDay?'Apa yang perlu diingat pada tanggal ini?':'Tulis catatan cepat…'} onkeydown={e=>{if(e.ctrlKey&&e.key==='s'){e.preventDefault();void save()}}}></textarea>
+      <textarea aria-label="Isi catatan" bind:this={editor} bind:value={current.text} maxlength="16000" disabled={!ready||busy||closing} oninput={edited} placeholder={calendarDay?'Apa yang perlu diingat pada tanggal ini?':'Tulis catatan cepat…'} onkeydown={e=>{if(e.ctrlKey&&e.key==='s'){e.preventDefault();void save()}}}></textarea>
     {/if}
     {#if !floatingId}
       <div class="line">
         {#if calendarDay}
           <input type="date" title="Tanggal kalender" aria-label="Tanggal catatan" readonly value={calendarDay}/>
         {/if}
-        <input placeholder="Tautan atau topik terkait" aria-label="Topik terkait" disabled={busy} maxlength="140" bind:value={current.link}/>
+        <input placeholder="Tautan atau topik terkait" aria-label="Topik terkait" disabled={busy} maxlength="140" bind:value={current.link} oninput={edited}/>
       </div>
     {/if}
-    <div class="line footer">
-      <button aria-pressed={preview} onclick={()=>preview=!preview}>{preview?'Edit':'Pratinjau'}</button>
-      {#if !floatingId}
-        <button disabled={!current.text||busy} onclick={()=>exportAs('txt')}>.txt</button>
-        <button disabled={!current.text||busy} onclick={()=>exportAs('md')}>.md</button>
-      {/if}
-      <span class="grow"></span>
-      {#if dirty}<button disabled={busy} onclick={()=>select(all.find(n=>n.id===current.id)||JSON.parse(saved),true)}>Batal</button>{/if}
-      <button class="accent" disabled={!dirty||busy||!current.text.trim()} onclick={save}>Simpan</button>
-    </div>
+    {#if !floatingId}
+      <div class="line footer">
+        <button aria-pressed={preview} onclick={()=>preview=!preview}>{preview?'Edit':'Pratinjau'}</button>
+        <button disabled={!current.text||busy||saving} onclick={()=>exportAs('txt')}>.txt</button>
+        <button disabled={!current.text||busy||saving} onclick={()=>exportAs('md')}>.md</button>
+        <span class="grow"></span>
+        {#if dirty}<button disabled={busy||saving} onclick={()=>select(all.find(n=>n.id===current.id)||JSON.parse(saved),true)}>Batal</button>{/if}
+        <button class="accent" disabled={!dirty||busy||saving||!current.text.trim()} onclick={save}>Simpan</button>
+      </div>
+    {:else if dirty && (error||!current.text.trim()) && !saving}
+      <div class="line">
+        <button onclick={()=>select(all.find(n=>n.id===current.id)||JSON.parse(saved),true)}>Batal</button>
+        {#if current.text.trim()}<button onclick={save}>Coba lagi</button>{/if}
+      </div>
+    {/if}
     <div class="notice" aria-live="polite">
       {#if error && !floatingId}<Access {error} {feature} read={!ready} retry={()=>retry()} />
       {:else}{error?problem(error):dirty&&message==='Tersimpan'?'Belum disimpan':message}{/if}
     </div>
   </section>
+  {#if carried}
+    <div class="carried" aria-hidden="true" style:left={carried.x+'px'} style:top={carried.y+'px'}>{current.text}</div>
+  {/if}
 </div>
 <style>
  .notebook{height:100%;display:grid;grid-template-columns:236px 1fr;gap:16px;min-height:0;grid-template-rows:1fr}
@@ -199,10 +262,14 @@
  .floating button.swatch{outline:1px solid #513a282b}
  .floating button.swatch[aria-pressed=true]{outline:1.5px solid #513a28}
  .floating .notice{color:#554738;min-height:15px}
- .floating .footer{padding-right:16px}
+ .floating .notice:empty{display:none}
+ .carried{position:fixed;z-index:8;pointer-events:none;transform:translate(-34px,-23px) rotate(-2deg);transform-origin:34px 23px;
+   color:#302b28;width:320px;height:300px;padding:52px 19px 15px;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere;
+   font:17px/26px 'Segoe UI',sans-serif;box-shadow:0 7px 17px #23180949;
+   background:linear-gradient(#64522915 0 40px,transparent 40px),repeating-linear-gradient(transparent 0 25px,#56391720 25px 26px),color-mix(in srgb,var(--paper) 63%,#fffbe8)}
  .floating i{border-color:#725d44}
  .floating .tools{flex-shrink:0}
- .grip:active{transform:translateY(calc(7px * var(--pull,0))) rotate(calc(-7deg * var(--pull,0)));cursor:grabbing}
+ .grip:active{cursor:grabbing}
  .notebook.closing{animation:fold .32s ease-in forwards}
  @media(prefers-reduced-motion:reduce){.notebook.closing{animation:none}}
  @keyframes fold{to{opacity:0;transform:perspective(340px) rotateX(-45deg) scale(.54)}}

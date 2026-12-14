@@ -10,7 +10,7 @@ export function publishRegions(root: HTMLElement) {
   const controller=new AbortController();
   const signal=controller.signal;
   function targets():InteractiveRegion[] {
-    if(document.hidden || root.querySelector('#scene[data-state=hidden]'))return [];
+    if(document.hidden || root.hasAttribute('data-transfer') || root.querySelector('#scene[data-state=hidden]'))return [];
     const boxes:InteractiveRegion[]=[];
     for(const el of root.querySelectorAll<HTMLElement>('.glass')){
       if(el.inert || getComputedStyle(el).visibility==='hidden')continue;

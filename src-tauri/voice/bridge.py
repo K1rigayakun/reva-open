@@ -62,6 +62,8 @@ def recent_meeting():
 def narration(text):
     if len(text) <= 180 and "\n" not in text:
         return text
+    if "Sumber · judul berita" in text:
+        return "Ringkasan berita dan sumbernya ada di sebelah kanan."
     first = text.lstrip().lower()[:90]
     for phrase in ("ringkasan", "jadwal", "daftar", "laporan", "perbandingan"):
         if phrase in first:
@@ -73,8 +75,9 @@ def run(job):
     if job["op"] in ("savenote", "journal", "showjournal"):
         return local_journal(job)
     from providers import answer, synthesize, UserError
-    from speech import audio_file, transcribe, voice_reference
-    import soundfile as sf
+    if job['op'] not in ('answer', 'assistant', 'gemini', 'deepseek'):
+        from speech import audio_file, transcribe, voice_reference
+        import soundfile as sf
     root = tk.Tk()
     root.withdraw()
     root.attributes("-topmost", True)
@@ -145,6 +148,14 @@ def run(job):
                     notify.join()
             return reply(provider + " · Selesai diputar.")
         if op in ("answer", "assistant", "gemini", "deepseek"):
+            if op in ("answer", "assistant"):
+                from lookups import youtube, public_topic, news
+                video = youtube(job["text"])
+                if video:
+                    return reply("Pencarian YouTube", video)
+                topic = public_topic(job["text"])
+                if topic:
+                    return reply("Berita", news(job["text"],topic))
             from calendar_id import date_answer
             local = date_answer(job["text"])
             if local:

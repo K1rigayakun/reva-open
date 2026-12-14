@@ -7,28 +7,60 @@
   import Notes from './Notes.svelte';
   import DocumentView from './DocumentView.svelte';
   import Access from './Access.svelte';
-  import { dayKey,tool,problem,type Target,type Note,type Doc } from './tools';
-  import { documentFormat,type Format } from './document';
+  import Orders from './Orders.svelte';
+  import { orderRequest } from './orders';
+  import Memory from './Memory.svelte';
+  import { memoryRequest } from './memory';
+  import Inbox from './Inbox.svelte';
+  import { inboxRequest } from './inbox';
+  import Agenda from './Agenda.svelte';
+  import { agendaRequest } from './agenda';
+  import { tool,problem,type Target,type Note,type Doc } from './tools';
+  import { contextualDocument,compareDocument,documentFormat,type Format } from './document';
   import './surface.css';
 
-  const titles={ask:'Tanya REVA',notes:'Catatan',today:'Agenda',settings:'Pengaturan',voice:'Suara'};
+  const titles={memory:'Ingatan',orders:'Pesanan',inbox:'Kotak masuk',ask:'Tanya REVA',notes:'Catatan',today:'Agenda',settings:'Pengaturan',voice:'Suara'};
   type Page=keyof typeof titles;
   let page=$state<Page>('ask'), pending=$state(false), error=$state<unknown>(), status=$state(''), dirty=$state(false);
   let doc=$state.raw<Doc|null>(null), target=$state<Target>({}), entries=$state<Note[]>([]);
   let when=$state(new Date()), prompt=$state(''), last=$state(''), answer=$state(''), format=$state<Format>('text');
   let version=$state(0), input=$state<HTMLInputElement>(), retry=()=>{}, feature=$state(32);
   const voice=(op:string,text='')=>invoke<{text?:string;message:string}>('voice_action',{request:{op,text,lang:'id',people:0}});
+  type Match={id:number;title:string;folder:string;modified:number};
+  type Results={files:Match[];limited:boolean;total:number};
+  let reference=$state.raw<Doc|null>(null), matches=$state.raw<Results|null>(null);
+  let searchName=$state(''), agendaPrompt=$state(''), localPrompt=$state(''), inboxPrompt=$state('');
+  async function selectMatch(id:number){
+    if(pending)return;
+    pending=true;error=undefined;
+    try{
+      doc=await tool<Doc>('match',{match:id});
+      matches=null;reference=null;format=documentFormat(last);
+    }catch(e){feature=32;error=e;retry=()=>void selectMatch(id)}
+    finally{pending=false}
+  }
+  async function find(query:string,folder=false){
+    page='ask';pending=true;error=undefined;matches=null;searchName=query;doc=null;reference=null;
+    try{
+      matches=await tool<Results>(folder?'folder':'find',{query});
+      if(matches.total===1&&!matches.limited&&/\b(buka|tampil|rangkum|ringkas|lihat)\w*/i.test(last)){
+        pending=false;await selectMatch(matches.files[0].id);
+      }
+    }catch(e){feature=32;error=e;retry=()=>void find(query,folder)}
+    finally{pending=false}
+  }
   function clear(){
+    matches=null;
     status='';error=undefined;answer='';
   }
   function canMove(){
-    if(dirty){status='Simpan atau batalkan perubahan catatan dulu.';return false}
+    if(dirty){status='Simpan atau batalkan perubahan dulu.';return false}
     if(pending){status='Tunggu proses yang sedang berjalan.';return false}
     clear();return true;
   }
   async function agenda(){
-    try{entries=(await tool<Note[]>('list')).filter(n=>n.day===dayKey(when))}
-    catch(e){status=problem(e)}
+    try{entries=(await tool<Note[]>('list')).filter(n=>n.day)}
+    catch(e){entries=[];status=problem(e)}
   }
   let leaving=$state(false),motion=$state(0),exitTicket=0;
   async function show(name:string,hint?:Target){
@@ -45,7 +77,7 @@
       try{target=hint||JSON.parse(stored||'{}')||{}}catch{target={}}
       version++;
     }
-    if(name==='today'){when=new Date();void agenda()}
+    if(name==='today'){agendaPrompt='';when=new Date();void agenda()}
     page=Object.hasOwn(titles,name)?name as Page:'ask';
     if(page==='ask'){await tick();input?.focus()}
   }
@@ -58,7 +90,7 @@
     if(ticket!==exitTicket)return;
     try{
       await voice('dismiss');
-      if(!park){doc=null;prompt=last='';page='ask';target={};entries=[]}
+      if(!park){inboxPrompt='';localPrompt='';doc=null;reference=null;prompt=last='';page='ask';target={};entries=[]}
     }catch(e){leaving=false;status=problem(e)}
   }
   async function save(rows:string[][]){
@@ -86,22 +118,39 @@
       await show('notes',create?{create,text:text.replace(/^.*?(?:catatan|nota|notes)(?: baru)?\s*[:,-]?\s*/i,'')}:{});
       return;
     }
-    const isDocument=/dokumen|berkas|\bfile\b|excel|xlsx|\bpdf\b|grafik|visualisasi|diagram|pie chart|tabel|\.csv|\.docx|\.pptx|\.txt|ringkas (ini|yang tadi|saja)|rangkum (ini|yang tadi|saja)|tampilkan isinya|poin penting|spreadsheet/.test(q)
-      ||!!doc&&/poin|ringkas|rangkum|simpul|teks|tulisan|bacakan|isinya|batang|donat|lingkaran|perbandingan|komposisi|chart|alur/.test(q);
-    if(!isDocument&&/\b(kalender|agenda|jadwal)\b/.test(q)&&!/\b(buat|ubah|hapus|ingatkan|jadwalkan)/.test(q)){
-      const d=new Date();
-      if(q.includes('besok'))d.setDate(d.getDate()+1);
-      if(q.includes('lusa'))d.setDate(d.getDate()+2);
-      when=d;page='today';await agenda();return;
+    const internet=/\byou\s*tube\b|(?:di|lewat|dari) (?:internet|web|google)\b/.test(q);
+    if(!internet&&!/\b(?:file|dokumen|berkas|lampiran|tabel|grafik|diagram|pdf|xlsx|excel)\b/.test(q)){
+      if(memoryRequest(q)||orderRequest(q)){
+        version++;localPrompt=text;page=memoryRequest(q)?'memory':'orders';return;
+      }
+      if(inboxRequest(q)){inboxPrompt=text;page='inbox';return}
+      if(/\b(?:kirim(?:kan)?|teruskan|balas(?:kan)?|hapus)\b.*\b(?:chat|email|wa|whats\s*app|pesan|surel)\b/.test(q)){
+        page='ask';answer='Belum ada yang dikirim atau diubah. Hubungkan akun dan periksa penerima serta isinya dahulu.';return;
+      }
     }
+    const search=!internet&&text.match(/\b(?:cari(?:kan|in)?|temukan|buka(?:kan)?|tampilkan|ringkas|rangkum)\s+(?:saya\s+|aku\s+)?(?:file|dokumen|berkas|folder)\s+(?:(?:bernama|namanya|judulnya|dengan nama|yang namanya)\s+)?(.+)$/i);
+    const query=search&&search[1].replace(/\s+(?:di laptop|di komputer|di folder|yang tadi|terbaru|terakhir)(?: ini)?[.?!]*$/i,'').replace(/^[ "'“]+|[ "'.”?!]+$/g,'');
+    if(query&&!/^(?:tadi|ini|itu|baru|lain|yang tadi|lainnya|tersebut|berbeda|terbaru|terakhir)$/i.test(query)){
+      last=text;format='text';await find(query,/\bdi folder\b/.test(q));return;
+    }
+    const compare=compareDocument(q);
+    const isDocument=!internet&&(/dokumen|berkas|\bfile\b|excel|xlsx|\bpdf\b|grafik|visualisasi|diagram|pie chart|tabel|\.csv|\.docx|\.pptx|\.txt|ringkas (ini|yang tadi|saja)|rangkum (ini|yang tadi|saja)|tampilkan isinya|poin penting|spreadsheet/.test(q)
+      ||compare||/cek stok|tagihan ganda|arus kas|profil pelanggan|bandingkan pemasok|(?:catat|siapkan) pengeluaran (dari|berdasarkan)/.test(q)
+      ||!!doc&&!/\b(terbaru|saat ini|terkini)\b/.test(q)&&(contextualDocument(q)||/poin|ringkas|rangkum|simpul|teks|tulisan|bacakan|isinya|batang|donat|lingkaran|perbandingan|komposisi|chart|alur/.test(q)));
+    const date=!isDocument&&!internet&&agendaRequest(q);
+    if(date){when=date;agendaPrompt=q;page='today';await agenda();return}
     page='ask';pending=true;
     try{
       if(isDocument){
-        if(!doc||/\b(lain|baru|ganti|pilih|berbeda)\b/.test(q)||/^(?:tolong )?(buka|cari)\w* (?:file|dokumen|berkas)/.test(q)&&!/tadi|itu|ini/.test(q)){
+        if(compare){
+          if(!doc)doc=await tool<Doc>('choose');
+          reference=await tool<Doc>('choose');
+        }else
+        if(!doc||/\b(?:pilih|ganti|buka) (?:dokumen|file|berkas)\b|\b(?:dokumen|file|berkas) (?:lain|baru|berbeda)\b/.test(q)&&documentFormat(q)!=='edit'||/^(?:tolong )?(buka|cari)\w* (?:file|dokumen|berkas)/.test(q)&&!/tadi|itu|ini/.test(q)){
           const selected=await tool<Doc>('choose');
-          doc=selected;
+          doc=selected;reference=null;
         }
-        last=q;format=documentFormat(q);
+        last=text;format=documentFormat(q);
       }else{
         const response=await voice('assistant',text);
         if(response.message==='REVA_DOCUMENT' && response.text?.includes('dokumen')){
@@ -112,7 +161,9 @@
       }
     }catch(e){
       if(isDocument&&String(e)!=='Dibatalkan.'){feature=32;error=e;retry=()=>void ask(text)}
-      else status=problem(e);
+      else if(!isDocument&&(e==='dispatch/permission-required'||e==='dispatch/feature-disabled')){
+        status='Periksa izin Tanya AI, Jaringan dan Model lokal di Pengaturan.';
+      }else status=problem(e);
     }finally{pending=false;await tick();input?.focus()}
   }
   let restoring=false;
@@ -150,21 +201,34 @@
     {#if page!=='settings'}<button title="Pengaturan" aria-label="Pengaturan" class="round" onclick={()=>show('settings')}><IslandIcon name="gear"/></button>{/if}
     <button title="Tutup" aria-label="Tutup" class="round" onclick={()=>dismiss()}><IslandIcon name="close"/></button>
   </header>
-  {#if page==='notes'}
+  {#if inboxPrompt}
+    <div hidden={page!=='inbox'} inert={page!=='inbox'} class="content scroll"><Inbox prompt={inboxPrompt}/></div>
+  {/if}
+  {#if page==='memory'}
+    <div class="content">{#key version}<Memory request={localPrompt} changed={v=>dirty=v} open={target=>void show('notes',target)}/>{/key}</div>
+  {:else if page==='orders'}
+    <div class="content">{#key version}<Orders request={localPrompt} changed={v=>dirty=v}/>{/key}</div>
+  {:else if page==='notes'}
     <div class="content">{#key version}<Notes {target} changed={v=>dirty=v}/>{/key}</div>
   {:else if page==='today'}
     <div class="content scroll">
-      <h2>{when.toLocaleDateString('id-ID',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</h2>
-      {#each entries as n (n.id)}
-        <button class="agenda" onclick={()=>show('notes',{id:n.id,day:n.day})}>{n.text.split('\n')[0]}</button>
-      {:else}<p>Belum ada catatan untuk tanggal ini.</p>{/each}
+      <Agenda {entries} {when} request={agendaPrompt} open={target=>void show('notes',target)}/>
     </div>
   {:else if page==='settings'||page==='voice'}
     <div class="content preferences">{#key page}<VoiceDesk restore={()=>void restorePapers()} startInVoice={page==='voice'}/>{/key}</div>
-  {:else}
+  {:else if page==='ask'}
     <div class="content scroll">
       {#if answer}<article>{answer}</article>
-      {:else if doc}<DocumentView {doc} {format} prompt={last} {save}/>
+      {:else if matches}
+        <h2>{matches.total ? matches.total+' dokumen' : 'Belum ditemukan'} · {searchName}</h2>
+        <p>Dokumen, Unduhan dan Desktop atau folder pilihan{matches.limited?' · pencarian sebagian':''}</p>
+        {#each matches.files as row (row.id)}
+          <button class="result" disabled={pending} onclick={()=>void selectMatch(row.id)}>
+            <span>{row.title}</span><small>{row.folder} · {new Date(row.modified*1000).toLocaleDateString('id-ID')}</small>
+          </button>
+        {/each}
+        <button disabled={pending} onclick={()=>void find(searchName,true)}>Cari di folder lain</button>
+      {:else if doc}{#key doc}<DocumentView {doc} {format} prompt={last} {save} {reference}/>{/key}
       {:else if !error}
         <div class="welcome"><IslandIcon name="sound" size={30}/><h2>Apa yang ingin kamu lihat?</h2>
           <p>{pending?'Sedang diproses…':'Tanyakan lewat suara atau ketik permintaanmu.'}</p></div>
@@ -206,7 +270,8 @@
  .welcome{height:100%;display:flex;flex-direction:column;justify-content:center;align-items:center}
  .welcome :global(svg){color:var(--reva-accent,#d4b0ff)}
  article{white-space:pre-wrap;font-size:16px;line-height:1.6}
- .agenda{display:block;width:100%;margin:8px 0;text-align:left}
+ .surface button.result{display:flex;justify-content:space-between;width:100%;margin:8px 0;text-align:left;gap:8px;overflow-wrap:anywhere}
+ .result small{flex-shrink:0;max-width:46%;color:#dae2f0}
  form input{background:#12131a75;font-size:16px;padding:12px 17px;border-radius:22px}
  [role=status]{color:var(--reva-accent,#e4ccff);max-height:60px;overflow:auto;overflow-wrap:anywhere}
  @media(max-width:600px){.workspace{padding:10px 14px;gap:7px}h1{font-size:16px}header button{max-height:30px}}

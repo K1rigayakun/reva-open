@@ -1,23 +1,68 @@
 import type { Doc } from './tools';
-export type Format='text'|'summary'|'table'|'excel'|'bars'|'pie'|'diagram';
 
-export function documentFormat(q:string):Format{
-  if(/\b(excel|xlsx|spreadsheet)\b/.test(q)&&!/(baca|buka|dari) (file )?(excel|xlsx)/.test(q))return 'excel';
-  if(/pie|donat|lingkaran|proporsi|komposisi/.test(q))return 'pie';
-  if(/grafik|batang|chart|perbandingan|visualisasi/.test(q))return 'bars';
-  if(/diagram|alur|peta konsep/.test(q))return 'diagram';
-  if(/ringkas|rangkum|simpul|poin penting|inti(nya)?\b/.test(q))return 'summary';
-  if(/tabel/.test(q))return 'table';
+export type Format='text'|'summary'|'table'|'excel'|'bars'|'pie'|'diagram'|'line'|'flow'|'timeline'|'compare'|'edit'|'checks'|'note';
+
+export function compareDocument(q:string){
+  if(/\b(?:versi|penawaran)\s+lama\s+(?:dan|dengan|vs)\s+(?:yang\s+)?baru|\bcocokkan\b.*\b(?:barang|pesanan|pengiriman|penerimaan)\b/i.test(q))return true;
+  return /\b(?:bandingkan|perbedaan|beda(?:nya)?|banding)\b.*\b(?:versi|dokumen|berkas|file|penawaran|lampiran|pesanan|pengiriman)\b/i.test(q)
+    &&!/\b(?:antarperiode|pemasok|supplier|periode|kinerja|penjualan|pengeluaran|pendapatan|laba|kanal|stok)\b/i.test(q);
+}
+
+function noteDocument(q:string){
+  return /(?:kaitkan|tautkan|hubungkan)\s+(?:dokumen|berkas|file)|(?:catat|siapkan|catatkan)\s+pengeluaran\s+(?:dari|berdasarkan)/i.test(q);
+}
+
+function editDocument(q:string){
+  if(/\b(?:ubah|ganti)\b.*\b(?:jadi|menjadi|ke|sebagai)\s+(?:excel|xlsx|spreadsheet|teks|tabel|diagram|grafik|pie|ringkasan|chart|batang|garis)\b/i.test(q))return false;
+  return /\b(?:ubah|ganti|revisi|koreksi|sunting|edit)\s+(?:(?:isi\s+)?sel\s+|[a-z]{1,2}\d+\b|["“]|teks|angka|isi)|\b(?:sunting|edit|revisi|koreksi)\s+dokumen/i.test(q);
+}
+
+const analysis=/tagihan|invoice|faktur|ganda|rangkap|duplikat|arus kas|cash ?flow|stok|persediaan|restok|pemasok|supplier|profil pelanggan|segmen|pelanggan baru|pelanggan kembali|kanal|reimburse|penggantian biaya|pribadi|pengeluaran|kuitansi|nota belanja|batas|ambang|melebihi|di atas|di bawah|lebih dari|kurang dari|performa|kinerja|kenaikan|penurunan|pertumbuhan|tren|perubahan|antarperiode|pembayaran|selisih/;
+export function contextualDocument(q:string){
+  return noteDocument(q)||compareDocument(q)||editDocument(q)||analysis.test(q)||/garis|lini masa|linimasa|kronologi|timeline|halaman|slide|prosedur|sel [a-z]+\d+|tenggat|kewajiban|lampiran/.test(q);
+}
+
+export function documentFormat(input:string):Format{
+  const q=input.toLowerCase();
+  if(noteDocument(q))return 'note';
+  if(compareDocument(q))return 'compare';
+  if(editDocument(q))return 'edit';
+  if(/\b(?:garis waktu|lini ?masa|kronologi|timeline)\b/.test(q))return 'timeline';
+  if(/\b(?:alur|prosedur|flowchart)\b/.test(q))return 'flow';
+  if(/\b(garis|line chart)\b/.test(q))return 'line';
+  if(/\b(?:pie|donat|lingkaran|proporsi|komposisi)\b/.test(q))return 'pie';
+  if(/grafik|batang|chart|visualisasi/.test(q))return 'bars';
+  if(/diagram|peta konsep/.test(q))return 'diagram';
+  if(/ringkas|rangkum|simpul|poin penting|inti(nya)?\b|tenggat|kewajiban/.test(q))return 'summary';
+  if(/\b(?:jadikan|ubah|konversi|simpan|buat|ekspor|export|ke|dalam|jadi|sebagai|format)\b.*\b(excel|xlsx|spreadsheet)\b|^(?:tolong )?(excel|xlsx|spreadsheet)[.?! ]*$/.test(q))return 'excel';
+  if(/tampilkan tabel|bentuk tabel|sebagai tabel|jadi tabel/.test(q))return 'table';
+  if(analysis.test(q)&&!/^\s*(?:tolong )?(buka|tampilkan|lihat|cari)\w* (?:dokumen|file|berkas)\b/.test(q))return 'checks';
+  if(/perbandingan/.test(q))return 'bars';
+  if(/tabel|\bsel [a-z]{1,2}\d+/.test(q))return 'table';
   return 'text';
 }
 
-function numeric(value:string){
-  let v=value.trim().replace(/^rp\.?\s*/i,'').replace(/\s/g,'').replace(/%$/,'');
+export function numeric(value=''){
+  let v=value.trim().replace(/^rp\.?\s*/i,'').replace(/\s*%$/,'');
+  if(/^-?\d{1,3}(?:[ \u00a0]\d{3})+(?:,\d+)?$/.test(v))v=v.replace(/\s/g,'');
   if(/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(v))v=v.replaceAll('.','');
-  if(/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(v)&&v.includes('.'))v=v.replaceAll(',','');
+  if(/^-?\d{1,3}(,\d{3})+\.\d+$/.test(v))v=v.replaceAll(',','');
   v=v.replace(',','.');
-  if(!/^-?\d+(\.\d+)?$/.test(v))return NaN;
+  if(!/^-?\d+(\.\d+)?$/.test(v)||!Number.isFinite(Number(v))||Math.abs(Number(v))>Number.MAX_SAFE_INTEGER)return NaN;
   return Number(v);
+}
+
+type Details={readAt?:number;pageCount?:number;slideCount?:number;sheetCount?:number;blankPages?:number[]};
+export function docInfo(doc:Doc):Details{
+  return (doc as Doc & { details?:Details }).details||{};
+}
+
+export function coverage(doc:Doc){
+  const info=docInfo(doc);
+  if(info.pageCount)return info.pageCount+' halaman PDF';
+  if(info.slideCount)return info.slideCount+' slide';
+  if(info.sheetCount)return '1 dari '+info.sheetCount+' lembar · '+doc.rows.length+' baris';
+  return doc.rows.length?doc.rows.length+' baris termasuk judul':doc.text.length+' karakter';
 }
 
 export function table(doc:Doc){
@@ -28,30 +73,75 @@ export function table(doc:Doc){
   return [['Teks'],...lines.map(s=>[s])];
 }
 
-export function series(rows:string[][],prompt:string){
-  const headers=rows[0]||[],data=rows.slice(1);
-  const metrics=headers.map((key,col)=>({key,col})).filter(({col})=>col>0&&data.some(r=>Number.isFinite(numeric(r[col]||''))));
-  const match=metrics.find(({key})=>key&&prompt.includes(key.toLowerCase()))||metrics[0];
-  if(!match)return null;
-  const points=data.map((r,i)=>({label:r[0]||'Baris '+(i+2),value:numeric(r[match.col]||''),raw:r[match.col]}))
-    .filter(p=>Number.isFinite(p.value));
-  return {key:match.key,points,skipped:data.length-points.length};
+export function colName(col:number):string{
+  return (col>=26?colName(Math.floor(col/26)-1):'')+String.fromCharCode(65+col%26);
 }
 
-export function summarize(doc:Doc,prompt:string){
-  const data=series(doc.rows,prompt);
-  if(data){
-    const {key,points,skipped}=data;
+export function metrics(rows:string[][]){
+  return (rows[0]||[]).map((key,col)=>({key:key.trim()||colName(col),col}))
+    .filter(({col})=>rows.some((r,i)=>i>0&&Number.isFinite(numeric(r[col]))));
+}
+
+export type Row={cells:string[];line:number};
+export function filterRows(rows:string[][],filter=''):Row[]{
+  const q=filter.trim().toLowerCase();
+  return rows.slice(1).map((cells,i)=>({cells,line:i+2}))
+    .filter(({cells})=>!q||cells.some(cell=>cell.toLowerCase().includes(q)));
+}
+
+export function requestedMetric(keys:ReturnType<typeof metrics>,prompt:string){
+  const terms=' '+prompt.toLowerCase().replace(/[^\p{L}\d]+/gu,' ')+' ';
+  return keys.filter(m=>terms.includes(' '+m.key.toLowerCase().replace(/[^\p{L}\d]+/gu,' ')+' '))
+    .sort((a,b)=>b.key.length-a.key.length)[0];
+}
+
+export function series(rows:string[][],prompt:string,items=filterRows(rows),column?:number){
+  const keys=metrics(rows);
+  const named=requestedMetric(keys,prompt);
+  const match=keys.find(m=>m.col===column)||named||keys.find(m=>m.col>0&&!/^(no|nomor|id|kode|tahun|bulan)$/i.test(m.key))||keys[0];
+  if(!match)return null;
+  const labelCol=match.col===0?1:0;
+  const points=items.map(({cells,line})=>({label:cells[labelCol]||'Baris '+line,value:numeric(cells[match.col]),raw:cells[match.col],line}))
+    .filter(p=>Number.isFinite(p.value));
+  return {key:match.key,col:match.col,points,skipped:items.length-points.length};
+}
+
+export function textLines(doc:Doc){
+  let page='';
+  return doc.text.split(/\r?\n/).map((s,i)=>{
+    const heading=s.match(/^(Hal\.|Slide) (\d+) · /);
+    if(heading)page=heading[1]+' '+heading[2];
+    const line=s.slice(heading?.[0].length||0).trim();
+    return {line,source:page||'Baris '+(i+1),number:i+1};
+  }).filter(item=>item.line);
+}
+
+export function summarize(doc:Doc,prompt:string,items=filterRows(doc.rows)){
+  const section=prompt.match(/\b(?:halaman|hal\.?|slide)\s*(\d+)\b/i)?.[1];
+  const data=section?null:series(doc.rows,prompt,items);
+  const notes:string[]=[];
+  if(data?.points.length){
+    const {key,points,skipped,col}=data;
     const sorted=[...points].sort((a,b)=>a.value-b.value);
-    const lo=sorted[0],hi=sorted[sorted.length-1];
-    return [key+' · '+points.length+' nilai terbaca'+(skipped?', '+skipped+' dilewati':'')+'.',
-      'Tertinggi di '+hi.label+' ('+hi.raw+'). Terendah di '+lo.label+' ('+lo.raw+').'];
+    const lo=sorted[0],hi=sorted[sorted.length-1],column=colName(col);
+    notes.push(key+' · '+points.length+' nilai terbaca'+(skipped?', '+skipped+' dilewati':'')+'.',
+      'Tertinggi di '+hi.label+' ('+hi.raw+', '+column+hi.line+'). Terendah di '+lo.label+' ('+lo.raw+', '+column+lo.line+').');
   }
-  const lines=(doc.text||doc.rows.map(r=>r.join(' · ')).join('\n')).split(/\n+|(?<=[.!?])\s+/u)
-    .map(s=>s.trim()).filter(Boolean);
-  const terms=(s:string)=>s.toLowerCase().match(/\p{L}{5,}/gu)||[];
+  const lines=doc.text?textLines(doc)
+    .filter(item=>!section||item.source==='Hal. '+section||item.source==='Slide '+section)
+    .flatMap(({line,source})=>line.split(/(?<=[.!?])\s+(?=[A-Z\d])/u).map(sentence=>({line:sentence,source})))
+    :items.map(({cells,line})=>({source:'Baris '+line,line:cells.join(' · ')}));
+  const terms=(s:string)=>s.toLowerCase().match(/\p{L}{4,}/gu)||[];
   const freq=new Map<string,number>();
-  for(const line of lines)for(const term of new Set(terms(line)))freq.set(term,(freq.get(term)||0)+1);
-  return lines.map((line,i)=>({line,i,score:(i===0?2:0)+terms(line).reduce((n,t)=>n+Math.log(freq.get(t)||1),0)/Math.sqrt(line.length)}))
-    .sort((a,b)=>b.score-a.score).slice(0,4).sort((a,b)=>a.i-b.i).map(({line})=>line.length>380?line.slice(0,377)+'…':line);
+  const query=new Set(terms(prompt));
+  for(const {line} of lines)for(const term of new Set(terms(line)))freq.set(term,(freq.get(term)||0)+1);
+  const ranked=lines.map(({line,source},i)=>{
+    const critical=/\b(wajib|harus|jatuh tempo|batas|paling lambat|tenggat|disetujui|keputusan|denda|deadline|pasal|total|rp\.?\s*\d|persetujuan)/i.test(line);
+    const score=(i===0?1:0)+(critical?4:0)+terms(line).reduce((n,t)=>n+(query.has(t)?5:0)+Math.log(freq.get(t)||1),0)/Math.sqrt(Math.max(1,line.length));
+    return {line,source,i,score};
+  });
+  const limit=/lengkap|detail|rinci/i.test(prompt)?10:/singkat|bos/i.test(prompt)?3:6;
+  notes.push(...ranked.sort((a,b)=>b.score-a.score).slice(0,Math.max(1,limit-notes.length)).sort((a,b)=>a.i-b.i)
+    .map(({line,source})=>source+' · '+(line.length>380?line.slice(0,377)+'…':line)));
+  return notes;
 }

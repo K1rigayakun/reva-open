@@ -46,19 +46,39 @@ def load(path):
     return value
 
 
+SCOPES={"memory":"REVA:memory:v1","order":"REVA:order:v1"}
+
+
 def notes(req):
+    scope=SCOPES.get(req.get("scope"))
+    def visible(row):
+        if not row:
+            return False
+        marker=row.get("link")
+        return marker==scope if scope else marker not in SCOPES.values()
+
     identity = req.get("id", "")
     if req["op"] == "list":
         if identity:
-            return [load(note_path(identity))]
+            result=load(note_path(identity))
+            return [result] if visible(result) else []
         if not BOOK.is_dir():
             return []
         paths = sorted(BOOK.glob("*.bin"), key=lambda p: p.stat().st_mtime_ns, reverse=True)
-        return [load(p) for p in paths if NOTE_ID.fullmatch(p.stem)]
+        return [row for p in paths if NOTE_ID.fullmatch(p.stem)
+                and visible(row:=load(p))]
     path = note_path(identity)
     current = load(path)
     if (current or {}).get("revision", "") != req["revision"]:
         raise Message("Catatan sudah diubah di tempat lain. Muat versi baru sebelum menyimpan.")
+    if req["op"]=="forget":
+        if (not current or current.get("link")!=SCOPES["memory"] or current.get("day")
+                or json.loads(current["text"]).get("kind") not in {"Preferensi","Keputusan"}):
+            raise Message("Ingatan tidak dikenali.")
+        path.unlink()
+        return True
+    if not visible(req) or (current and not visible(current)) or (scope and req["day"]):
+        raise Message("Pilih catatan yang sesuai dengan ruang ini.")
     text = req["text"].strip()
     if not text or len(text) > 16000 or len(req["link"]) > 140 or req["color"] not in ("lilac", "amber", "blue", "rose"):
         raise Message("Periksa isi, warna, dan panjang catatan.")
@@ -104,6 +124,12 @@ def choose(ext=None, title=None):
     root.withdraw()
     root.attributes("-topmost", True)
     try:
+        if ext=="inbox":
+            selected=filedialog.askopenfilenames(parent=root,title="Buka ekspor WhatsApp atau email",
+                         filetypes=[("WhatsApp dan email","*.txt *.eml")])
+            if not selected:
+                raise Message("Dibatalkan.")
+            return selected
         if ext:
             dest = filedialog.asksaveasfilename(parent=root, title="Simpan salinan REVA",
                 defaultextension="."+ext, filetypes=[(ext.upper(), "*."+ext)], confirmoverwrite=True)
@@ -130,6 +156,7 @@ def read_document(file):
     if len(raw) > MAX_BYTES:
         raise Message("Dokumen terlalu besar.")
     rows, text, source, clipped = [], "", "", False
+    details = {"readAt": int(datetime.now().timestamp() * 1000)}
     if ext in {".xlsx", ".docx", ".pptx"}:
         from defusedxml import ElementTree
         with zipfile.ZipFile(io.BytesIO(raw)) as archive:
@@ -147,6 +174,7 @@ def read_document(file):
             elif ext == ".pptx":
                 names = sorted((n for n in archive.namelist() if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)),
                                key=lambda n:int(re.search(r"\d+", n)[0]))
+                details["slideCount"] = len(names)
                 text = "\n".join("Slide "+str(i)+" · "+" ".join(t.text or "" for t in
                     ElementTree.fromstring(archive.read(n)).iterfind(".//{*}t")) for i,n in enumerate(names[:60],1))
                 source, clipped = "Teks slide", len(names)>60
@@ -156,6 +184,7 @@ def read_document(file):
                 try:
                     sheet = book.active
                     source = "Lembar "+sheet.title
+                    details["sheetCount"] = len(book.sheetnames)
                     for row in sheet.iter_rows(max_row=MAX_ROWS+1, max_col=MAX_COLS+1, values_only=True):
                         values = ["" if v is None else str(v) for v in row]
                         while values and not values[-1]:
@@ -173,10 +202,14 @@ def read_document(file):
             raise Message("Pilih PDF tanpa sandi.")
         source = "PDF · halaman"
         chunks = []
+        details["pageCount"] = len(pdf.pages)
+        details["blankPages"] = []
         for page in pdf.pages[:40]:
             body = page.extract_text() or ""
             if body.strip():
                 chunks.append("Hal. "+str(page.page_number+1)+" · "+body)
+            else:
+                details["blankPages"].append(page.page_number+1)
             if sum(map(len,chunks))>LIMIT:
                 break
         text, clipped = "\n".join(chunks),len(pdf.pages)>40
@@ -204,7 +237,7 @@ def read_document(file):
         clean.append(row)
     if not text.strip() and not any(any(r) for r in clean):
         raise Message("Tidak ada teks atau tabel terbaca. PDF pindaian perlu OCR.")
-    return dict(name=file.name, text=text[:LIMIT], rows=clean, source=source,
+    return dict(name=file.name, text=text[:LIMIT], rows=clean, source=source, details=details,
                 truncated=clipped or len(rows)>MAX_ROWS or len(text)>LIMIT)
 
 
@@ -238,10 +271,33 @@ def excel(rows):
 
 def main(req):
     op=req["op"]
-    if op in {"list","save"}:
+    if op in {"list","save","forget"}:
         return notes(req)
+    if op=="inbox":
+        import mail_import
+        return mail_import.read(choose("inbox"))
     if op=="choose":
         return read_document(choose())
+    if op=="folder":
+        import tkinter as tk
+        from tkinter import filedialog
+        root=tk.Tk()
+        root.withdraw()
+        root.attributes("-topmost",True)
+        try:
+            folder=filedialog.askdirectory(parent=root,title="Cari dalam folder",mustexist=True)
+        finally:
+            root.destroy()
+        if not folder or not Path(folder).is_absolute() or folder.startswith("\\"):
+            raise Message("Dibatalkan.")
+        return folder
+    if op=="selected":
+        # Only the Rust search handle resolver may submit this operation.
+        source=Path(req["source"])
+        if (not source.is_absolute() or source.drive.startswith("\\") or
+                any(p.is_symlink() or p.is_junction() for p in (source,*source.parents))):
+            raise Message("Berkas tidak tersedia.")
+        return read_document(source)
     if op in {"txt","md","xlsx"}:
         data=excel(req["rows"]) if op=="xlsx" else req["text"].encode("utf-8")
         file=choose(op)
@@ -252,6 +308,7 @@ def main(req):
 
 
 if __name__=="__main__":
+    sys.path.insert(0,str(Path(__file__).resolve().parent))
     try:
         print(json.dumps({"value":main(json.load(sys.stdin))}, ensure_ascii=False))
     except Message as exc:

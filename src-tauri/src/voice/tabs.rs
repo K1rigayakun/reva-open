@@ -39,6 +39,7 @@ pub(super) struct Tabs {
     tx: SyncSender<Probe>,
     covered: Arc<AtomicI32>,
     next: Instant,
+    origin: Option<(i32, i32)>,
 }
 
 impl Tabs {
@@ -71,10 +72,16 @@ impl Tabs {
             tx,
             covered,
             next: Instant::now(),
+            origin: None,
         }
     }
 
     pub(super) fn sample(&mut self, center: i32, top: i32, radius: i32, height: i32) -> i32 {
+        if self.origin != Some((center, top)) {
+            self.origin = Some((center, top));
+            self.next = Instant::now();
+            self.covered.store(0, Ordering::Relaxed);
+        }
         if Instant::now() >= self.next {
             self.next = Instant::now() + Duration::from_millis(600);
             let _ = self.tx.try_send(Probe {
@@ -117,16 +124,8 @@ impl Probe {
         {
             return Some(0);
         }
-        let fallback = if matches!(name.as_str(), "Chrome_WidgetWin_1" | "MozillaWindowClass")
-            && bounds.top >= self.top.saturating_sub(self.height)
-        {
-            self.height
-        } else {
-            0
-        };
-        let overlap = client
-            .and_then(|c| self.tab_hit(c, window))
-            .unwrap_or(fallback);
+        // Chromium also hosts ordinary apps. Lack of UIA evidence is not a tab.
+        let overlap = client.and_then(|c| self.tab_hit(c, window)).unwrap_or(0);
         // SAFETY: the old foreground window may have changed during the query.
         (unsafe { GetForegroundWindow() } == window).then_some(overlap)
     }
@@ -139,7 +138,6 @@ impl Probe {
             let walker = client.RawViewWalker().ok()?;
             let root = client.ElementFromHandle(window).ok()?;
             let mut todo = vec![walker.GetFirstChildElement(&root).ok()?];
-            let mut seen = false;
             let mut hit = 0;
             let mut obstacles = Vec::new();
             let end = self.top.saturating_add(self.height.saturating_mul(4));
@@ -148,8 +146,11 @@ impl Probe {
                 if let Ok(next) = walker.GetNextSiblingElement(&node) {
                     todo.push(next);
                 }
-                let kind = node.CurrentControlType().ok()?;
-                let rect = node.CurrentBoundingRectangle().ok()?;
+                let (Ok(kind), Ok(rect)) =
+                    (node.CurrentControlType(), node.CurrentBoundingRectangle())
+                else {
+                    continue;
+                };
                 if rect.bottom > rect.top && (rect.top >= end || rect.bottom <= self.top) {
                     continue;
                 }
@@ -164,16 +165,26 @@ impl Probe {
                         | UIA_CheckBoxControlTypeId
                         | UIA_RadioButtonControlTypeId
                 ) {
-                    if !node.CurrentIsOffscreen().ok()?.as_bool()
+                    if node.CurrentIsOffscreen().is_ok_and(|v| !v.as_bool())
                         && rect.right > rect.left
                         && rect.bottom.saturating_sub(rect.top) <= self.height.saturating_mul(3)
                     {
-                        seen |= kind == UIA_TabItemControlTypeId;
-                        if self.intersects(rect) {
+                        // An unfocused address bar in row two must not push
+                        // the island off an empty title bar. Still clear that
+                        // address bar when a tab actually occupies row one.
+                        let passive =
+                            matches!(kind, UIA_EditControlTypeId | UIA_ComboBoxControlTypeId)
+                                && !node
+                                    .CurrentHasKeyboardFocus()
+                                    .is_ok_and(windows::core::BOOL::as_bool);
+                        let first_row = rect.top < self.top.saturating_add(self.height * 4 / 5);
+                        let focused_input = !passive
+                            && matches!(kind, UIA_EditControlTypeId | UIA_ComboBoxControlTypeId);
+                        if self.intersects(rect) && (first_row || focused_input) {
                             hit = hit.max(rect.bottom.saturating_sub(self.top));
                         }
-                        if rect.left < self.center.saturating_add(self.radius * 3)
-                            && rect.right > self.center.saturating_sub(self.radius * 3)
+                        if rect.left < self.center.saturating_add(self.radius)
+                            && rect.right > self.center.saturating_sub(self.radius)
                         {
                             obstacles.push((
                                 rect.top.saturating_sub(self.top),
@@ -188,7 +199,7 @@ impl Probe {
                 }
             }
             if hit == 0 {
-                return seen.then_some(0);
+                return Some(0);
             }
             obstacles.sort_unstable();
             for (a, b) in obstacles {

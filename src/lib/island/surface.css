@@ -1,4 +1,4 @@
-.surface{height:100%;width:100%;background:var(--reva-panel,linear-gradient(155deg,#434551db 0%,#282934df 46%,#171923e0));border:1px solid #ffffff80;border-radius:30px;box-shadow:inset 0 2px 9px #ffffff21;overflow:hidden;color:#faf9ff;font:14px/1.45 'Segoe UI Variable','Segoe UI',sans-serif;animation:arrive .35s cubic-bezier(.22,.98,.37,1.03);scrollbar-width:thin;scrollbar-color:#ffffff44 transparent}
+.surface{height:100%;width:100%;background:var(--reva-panel,linear-gradient(155deg,#758298b5 0%,#333e50cf 46%,#21293bd4));border:1px solid #ffffff80;border-radius:30px;box-shadow:var(--reva-bevel,inset 0 2px 9px #ffffff21);overflow:hidden;color:#faf9ff;font:14px/1.45 'Segoe UI Variable','Segoe UI',sans-serif;animation:arrive .35s cubic-bezier(.22,.98,.37,1.03);scrollbar-width:thin;scrollbar-color:#ffffff44 transparent}
 @keyframes arrive{from{transform:translateY(-9px) scale(.97);opacity:.25}}
 .surface .line{display:flex;align-items:center;gap:8px}
 .surface .grow{flex:1;min-width:0}

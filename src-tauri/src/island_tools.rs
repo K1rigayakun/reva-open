@@ -1,4 +1,5 @@
 //! Narrow desktop surface commands. Webviews never submit filesystem paths.
+mod find;
 use crate::{
     app::AppCore, commands::Surface, error::ErrorCode as _, policy::leases::Cleanup,
     registry::DispatchFeatureRequest,
@@ -33,56 +34,112 @@ fn access(
     })
     .map_err(|e| e.code())
 }
+const SURFACE_WORDS: &[&str] = &[
+    "pesanan",
+    "permintaan pelanggan",
+    "janji pelanggan",
+    "serah terima",
+    "delegasi tugas",
+    "kapasitas tim",
+    "tindak lanjut pelanggan",
+    "ingat ",
+    "preferensi",
+    "kebiasaan",
+    "keputusan",
+    "kasus serupa",
+    "kasus mirip",
+    "ingatan",
+    "memori",
+    "lupakan",
+    "whatsapp",
+    "whats app",
+    " wa ",
+    "email",
+    "e-mail",
+    "surel",
+    "kotak masuk",
+    "inbox",
+    "chat grup",
+    "grup kerja",
+    "pesan bos",
+    "pesan masuk",
+    "belum dibalas",
+    "belum saya balas",
+    "menunggu balasan",
+    "urusan keluarga",
+    "daftar perjalanan",
+    "daftar paket",
+    "periksa stok",
+    "tautkan dokumen",
+    "tagihan rangkap",
+    "kasus sebelumnya",
+    "koreksi sel",
+    "dokumen",
+    "file ",
+    "folder ",
+    "agenda",
+    "jadwal",
+    "cek bentrok",
+    "masa berlaku",
+    "jatuh tempo",
+    "rangkuman sore",
+    "ringkasan sore",
+    "cek stok",
+    "tagihan ganda",
+    "arus kas",
+    "ubah sel",
+    "profil pelanggan",
+    "bandingkan pemasok",
+    "siapkan pengeluaran",
+    "catat pengeluaran dari",
+    "berkas",
+    "excel",
+    "grafik",
+    "diagram",
+    "pdf",
+    "transkrip rapat",
+    "transkripsikan rapat",
+    "transkripsikan rekaman",
+    "salin rekaman",
+    "transkrip rekaman",
+    "jadwal besok",
+    "kalender",
+    "jadwal hari ini",
+    "jadwal lusa",
+    "agenda hari ini",
+    "jadwal untuk besok",
+    "lihat catatan",
+    "tampilkan catatan",
+    "jadikan spreadsheet",
+    "ringkasan dokumen",
+    "ubah jadi tabel",
+    "agenda besok",
+    "buat catatan",
+    "tulis catatan",
+    "tambah catatan",
+    "jadi tabel",
+    "ringkas saja",
+    "rangkum saja",
+    "tampilkan isinya",
+    "buka catatan",
+    "catatan tempel",
+    "buka notes",
+    "catatan cepat",
+    "buka nota",
+    "tampilkan tabel",
+    "jadikan tabel",
+    "ringkas yang tadi",
+    "ringkas ini",
+    "rangkum ini",
+    "visualisasikan",
+    "pie chart",
+];
 pub fn spoken(app: &AppHandle, text: &str) -> bool {
     let t = text.to_lowercase();
-    if ![
-        "dokumen",
-        "file ",
-        "berkas",
-        "excel",
-        "grafik",
-        "diagram",
-        "pdf",
-        "transkrip rapat",
-        "transkripsikan rapat",
-        "transkripsikan rekaman",
-        "salin rekaman",
-        "transkrip rekaman",
-        "jadwal besok",
-        "kalender",
-        "jadwal hari ini",
-        "jadwal lusa",
-        "agenda hari ini",
-        "jadwal untuk besok",
-        "lihat catatan",
-        "tampilkan catatan",
-        "jadikan spreadsheet",
-        "ringkasan dokumen",
-        "ubah jadi tabel",
-        "agenda besok",
-        "buat catatan",
-        "tulis catatan",
-        "tambah catatan",
-        "jadi tabel",
-        "ringkas saja",
-        "rangkum saja",
-        "tampilkan isinya",
-        "buka catatan",
-        "catatan tempel",
-        "buka notes",
-        "catatan cepat",
-        "buka nota",
-        "tampilkan tabel",
-        "jadikan tabel",
-        "ringkas yang tadi",
-        "ringkas ini",
-        "rangkum ini",
-        "visualisasikan",
-        "pie chart",
-    ]
-    .iter()
-    .any(|s| t.contains(s))
-    {
+    if t.contains("youtube") || t.contains("you tube") {
+        return false;
+    }
+    if !SURFACE_WORDS.iter().any(|s| t.contains(s)) {
         return false;
     }
     if let Ok(mut slot) = PROMPT.lock() {
@@ -111,14 +168,17 @@ fn run(window: &WebviewWindow, request: &Value) -> Result<Value, String> {
     if !(focus || own_paper) {
         return Err(CLOSED.into());
     }
+    if (request.get("scope").is_some() || op == "forget") && window.label() != "settings" {
+        return Err(CLOSED.into());
+    }
     if op == "take" {
         let text = PROMPT.lock().map_err(|_| CLOSED)?.take();
         return Ok(serde_json::json!(text));
     }
     let (feature, verb) = match op {
         "list" => (236, "open"),
-        "save" => (236, "save"),
-        "choose" => (32, "open"),
+        "save" | "forget" => (236, "save"),
+        "choose" | "find" | "folder" | "match" | "inbox" => (32, "open"),
         "txt" | "md" | "xlsx" => (32, "save"),
         _ => return Err(CLOSED.into()),
     };
@@ -126,7 +186,7 @@ fn run(window: &WebviewWindow, request: &Value) -> Result<Value, String> {
     if input.len() > 600_000 {
         return Err("Data terlalu besar.".into());
     }
-    let note_guard = if matches!(op, "list" | "save") {
+    let note_guard = if matches!(op, "list" | "save" | "forget") {
         Some(NOTES.lock().map_err(|_| CLOSED)?)
     } else {
         None
@@ -136,9 +196,12 @@ fn run(window: &WebviewWindow, request: &Value) -> Result<Value, String> {
         access(&core, 211, "open")?;
     }
     let auth = access(&core, feature, verb)?;
+    if matches!(op, "find" | "folder" | "match") {
+        return find::dispatch(window, &core, &auth, op, request);
+    }
     let value = execute_tool(&core, &auth, &input)?;
     drop(note_guard);
-    if op == "save" {
+    if matches!(op, "save" | "forget") {
         let _ = window.emit_to("island", "notes:changed", ());
         let _ = window.emit_to("settings", "notes:changed", ());
         let _ = window.emit_to(format!("paper-{id}"), "notes:changed", ());
@@ -290,7 +353,9 @@ pub fn island_tint(window: WebviewWindow) -> Result<[u8; 3], String> {
     if !allowed {
         return Err(CLOSED.into());
     }
-    Ok(totals.map(|n| u8::try_from(16 + n / (count * 3)).unwrap_or(32)))
+    // Preserve the sampled hue. Limit peak brightness for the white controls.
+    let peak = totals.iter().copied().max().unwrap_or(0).max(110 * count);
+    Ok(totals.map(|n| u8::try_from(14 + n * 106 / peak).unwrap_or(32)))
 }
 
 #[tauri::command]
@@ -342,21 +407,30 @@ pub async fn note_window(
             "close" => window.close().map_err(|_| CLOSED.into()),
             "locate" => {
                 let pos = window.outer_position().map_err(|_| CLOSED)?;
+                let _ = window.emit_to("settings", "paper:lifted", &id);
                 window
                     .emit_to(&label, "paper:place", pos)
                     .map_err(|_| CLOSED.into())
             }
-            "drag" => window.start_dragging().map_err(|_| CLOSED.into()),
+            "drag" => {
+                access(&window.state::<AppCore>(), 211, "open")?;
+                access(&window.state::<AppCore>(), 236, "open")?;
+                carry_paper(window, false, false).await
+            }
             _ => Err(CLOSED.into()),
         };
     }
-    if window.label() != "settings" || !matches!(action.as_str(), "open" | "restore") {
+    if window.label() != "settings" || !matches!(action.as_str(), "open" | "restore" | "carry") {
         return Err(CLOSED.into());
     }
     access(&window.state::<AppCore>(), 211, "open")?;
     access(&window.state::<AppCore>(), 236, "open")?;
     let app = window.app_handle();
     if let Some(open) = app.get_webview_window(&label) {
+        if action == "carry" {
+            let _ = window.emit_to("settings", "paper:lifted", &id);
+            return carry_paper(open, false, true).await;
+        }
         return open.set_always_on_bottom(true).map_err(|_| CLOSED.into());
     }
     if app
@@ -387,28 +461,101 @@ pub async fn note_window(
             .build()
             .map_err(|_| FAIL)?;
     place_paper(&paper, position)?;
-    let owner = paper.clone();
-    paper.on_window_event(move |event| {
-        if let tauri::WindowEvent::Moved(pos) = event {
-            let _ = owner.emit_to(owner.label(), "paper:place", pos);
-        }
-    });
     paper.show().map_err(|_| FAIL.to_owned())?;
+    if action == "carry" {
+        return carry_paper(paper, true, true).await;
+    }
     paper.set_always_on_bottom(true).map_err(|_| FAIL.into())
+}
+
+// Only the held sheet may rise above applications. Keep the grab point under
+// the cursor until release, then fit the full sheet inside the work area.
+async fn carry_paper(paper: WebviewWindow, created: bool, from_book: bool) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        static CARRY: Mutex<()> = Mutex::new(());
+        let _guard = CARRY.try_lock().map_err(|_| CLOSED)?;
+        let original = paper.outer_position().map_err(|_| FAIL)?;
+        let result = follow_pointer(&paper, from_book);
+        // Always lower the sheet, including on Escape, lost cursor and timeout.
+        let lowered = paper.set_always_on_top(false);
+        let bottom = paper.set_always_on_bottom(true);
+        if result.is_err() {
+            if created {
+                let _ = paper.close();
+                return result;
+            }
+            let _ = paper.set_position(original);
+        }
+        lowered.and(bottom).map_err(|_| FAIL)?;
+        let pos = paper.outer_position().map_err(|_| FAIL)?;
+        let _ = paper.emit_to(paper.label(), "paper:place", pos);
+        result
+    })
+    .await
+    .map_err(|_| FAIL.to_owned())?
+}
+
+fn follow_pointer(paper: &WebviewWindow, from_book: bool) -> Result<(), String> {
+    use crate::platform::windows::compat::{Capability, require};
+    use std::time::{Duration, Instant};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_ESCAPE, VK_LBUTTON};
+
+    require(Capability::VoiceShortcut).map_err(|_| FAIL)?;
+    let start = Instant::now();
+    let mut last = None;
+    loop {
+        // SAFETY: Poll only physical button and Escape state while a grip is held.
+        let (held, cancel) = unsafe {
+            (
+                GetAsyncKeyState(i32::from(VK_LBUTTON.0)) < 0,
+                GetAsyncKeyState(i32::from(VK_ESCAPE.0)) < 0,
+            )
+        };
+        if cancel || start.elapsed() >= Duration::from_secs(30) {
+            return Err(CLOSED.into());
+        }
+        if !held {
+            return if from_book || last.is_some() {
+                place_paper(paper, None)
+            } else {
+                Ok(())
+            };
+        }
+        if last.is_none() {
+            paper.set_always_on_bottom(false).map_err(|_| FAIL)?;
+            paper.set_always_on_top(true).map_err(|_| FAIL)?;
+        }
+        let cursor = paper.cursor_position().map_err(|_| FAIL)?;
+        if last != Some(cursor) {
+            let scale = paper.scale_factor().map_err(|_| FAIL)?;
+            let pos = tauri::PhysicalPosition::new(
+                34.0f64.mul_add(-scale, cursor.x),
+                23.0f64.mul_add(-scale, cursor.y),
+            );
+            paper.set_position(pos).map_err(|_| FAIL)?;
+            last = Some(cursor);
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 fn place_paper(paper: &WebviewWindow, position: Option<[i32; 2]>) -> Result<(), String> {
     let cursor = paper.cursor_position().map_err(|_| FAIL)?;
-    let (x, y) = position.map_or((cursor.x - 55., cursor.y - 20.), |[x, y]| {
-        (f64::from(x), f64::from(y))
+    let (cx, cy) = position.map_or((cursor.x, cursor.y), |[x, y]| {
+        (f64::from(x) + 34., f64::from(y) + 23.)
     });
     let monitor = paper
-        .monitor_from_point(x + 55., y + 20.)
+        .monitor_from_point(cx, cy)
         .ok()
         .flatten()
         .or_else(|| paper.primary_monitor().ok().flatten())
         .ok_or(FAIL)?;
     let work = monitor.work_area();
+    let scale = monitor.scale_factor();
+    let (x, y) = position.map_or_else(
+        || (34.0f64.mul_add(-scale, cx), 23.0f64.mul_add(-scale, cy)),
+        |[x, y]| (f64::from(x), f64::from(y)),
+    );
     let size = tauri::LogicalSize::new(320., 300.).to_physical::<u32>(monitor.scale_factor());
     let fit = |n: f64, origin: i32, limit: u32| {
         n.clamp(

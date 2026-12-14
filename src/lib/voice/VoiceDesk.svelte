@@ -251,7 +251,7 @@
           if(allow&&!enabled(219))await update({kind:'feature-enabled',featureId:219,enabled:true});
           await update({kind:'permission-consent',permission:'screen_capture_or_display_sampling',granted:allow});
         }}/>
-        <span>Izinkan sampel warna layar<small>Hanya saat kapsul dibuka. Tanpa izin, REVA memakai warna tema.</small></span>
+        <span>Izinkan sampel warna layar<small>Saat kapsul terlihat, warnanya mengikuti latar layar. Tanpa izin, REVA memakai warna netral.</small></span>
       </label>
     {/if}
     <h3>Perilaku kapsul</h3>
