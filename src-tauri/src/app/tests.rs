@@ -326,7 +326,7 @@ fn ipc_001_measure_is_island_only() -> anyhow::Result<()> {
                 .context("command")
         })
         .collect::<anyhow::Result<Vec<_>>>()?;
-    ensure!(names.iter().copied().collect::<BTreeSet<_>>().len() == 17);
+    ensure!(names.iter().copied().collect::<BTreeSet<_>>().len() == 18);
     ensure!(
         names
             == [
@@ -345,6 +345,7 @@ fn ipc_001_measure_is_island_only() -> anyhow::Result<()> {
                 "island_days",
                 "island_tint",
                 "island_microphone",
+                "island_display",
                 "note_window",
                 "api_keys",
             ]
@@ -365,6 +366,7 @@ fn ipc_001_measure_is_island_only() -> anyhow::Result<()> {
             "allow-island-days",
             "allow-island-tint",
             "allow-island-microphone",
+            "allow-island-display",
         ],
     )?;
     grants(

@@ -16,6 +16,7 @@
     "allow-open-settings-window",
     "allow-island-days",
     "allow-island-tint",
-    "allow-island-microphone"
+    "allow-island-microphone",
+    "allow-island-display"
   ]
 }

@@ -5,7 +5,7 @@
   const rows=$derived(table(doc));
   const data=$derived(series(rows,prompt));
   const labels={text:'Isi dokumen',summary:'Ringkasan',table:'Tabel',excel:'Pratinjau Excel',bars:'Grafik batang',pie:'Komposisi',diagram:'Poin penting'};
-  const palette=['#cba9ff','#8ac9f9','#f4b5bf','#f2d08f','#97ddd0','#c5c7f5'];
+  const palette=['var(--reva-accent,#cba9ff)','#8ac9f9','#f4b5bf','#f2d08f','#97ddd0','#c5c7f5'];
   const total=$derived(data?.points.reduce((s,p)=>s+p.value,0)??0);
   const scale=$derived(Math.max(1,...(data?.points.map(p=>Math.abs(p.value))||[])));
   const pie=$derived.by(()=>{
@@ -58,15 +58,15 @@
   {/each}</tbody></table>
 {/if}
 <style>
- strong{white-space:nowrap;color:#dcbcff}
+ strong{white-space:nowrap;color:var(--reva-accent,#dcbcff)}
  .source{overflow:hidden;text-overflow:ellipsis;color:#c9c9d3;flex:1;white-space:nowrap;font-size:13px}
  article,li,.map div{white-space:pre-wrap;line-height:1.6;overflow-wrap:anywhere;margin-top:12px}
  table{border-collapse:collapse;width:100%;margin-top:14px}
  td,th{padding:9px 12px;border-bottom:1px solid #fff2;text-align:left;max-width:400px;overflow-wrap:anywhere;vertical-align:top}
- th{background:#d6b8ff21;color:#e2c9ff}
+ th{background:color-mix(in srgb,var(--reva-accent,#d6b8ff) 14%,transparent);color:var(--reva-accent,#e2c9ff)}
  .map{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:4px 20px}
  .map b{grid-row:1/5;max-width:180px;overflow-wrap:anywhere}
- .map div{border-left:2px solid #bda0ff;border-radius:4px;background:#ffffff09;padding:8px 12px}
+ .map div{border-left:2px solid var(--reva-accent,#bda0ff);border-radius:4px;background:#ffffff09;padding:8px 12px}
  .chart{display:flex;gap:28px;align-items:start}
  .point{margin:11px 0;font-variant-numeric:tabular-nums}
  .point span{width:26%;overflow-wrap:anywhere}

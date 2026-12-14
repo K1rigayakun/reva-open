@@ -346,24 +346,27 @@ pub enum Surface {
     Notes,
     Voice,
     Settings,
+    Park,
+    Resume,
 }
 
 impl Surface {
-    const fn path(self) -> &'static str {
-        match self {
+    const fn path(self) -> Option<&'static str> {
+        Some(match self {
             Self::Ask => "index.html#ask",
             Self::Today => "index.html#today",
             Self::Tool => "index.html#tool",
             Self::Notes => "index.html#notes",
             Self::Voice => "index.html#voice",
             Self::Settings => "index.html#settings",
-        }
+            Self::Park | Self::Resume => return None,
+        })
     }
 }
 
 // The focusable part of the island stays on its own permission boundary.
 // Use physical coordinates throughout, including negative monitor origins.
-fn anchor_panel(app: &AppHandle, panel: &tauri::WebviewWindow) -> Result<(), WindowError> {
+pub fn anchor_panel(app: &AppHandle, panel: &tauri::WebviewWindow) -> Result<(), WindowError> {
     let failed = |_| WindowError::SettingsShowFailed;
     let bar = app
         .get_webview_window(ISLAND_LABEL)
@@ -372,7 +375,7 @@ fn anchor_panel(app: &AppHandle, panel: &tauri::WebviewWindow) -> Result<(), Win
     let scale = bar.scale_factor().map_err(failed)?;
     let origin = bar.outer_position().map_err(failed)?;
     let ideal = tauri::LogicalSize::new(740.0, 446.0).to_physical::<u32>(scale);
-    let gap = tauri::LogicalSize::new(16.0, 85.0).to_physical::<u32>(scale);
+    let gap = tauri::LogicalSize::new(16.0, 92.0).to_physical::<u32>(scale);
     let y = origin.y.max(area.y).saturating_add_unsigned(gap.height);
     let available = area
         .y
@@ -404,32 +407,37 @@ fn anchor_panel(app: &AppHandle, panel: &tauri::WebviewWindow) -> Result<(), Win
 pub async fn open_settings_window(app: AppHandle, page: Option<Surface>) -> Result<(), IpcError> {
     let page = page.unwrap_or_default();
     let window = if let Some(existing) = app.get_webview_window(SETTINGS_LABEL) {
+        if matches!(page, Surface::Park) {
+            existing
+                .emit_to(SETTINGS_LABEL, "assistant:park", ())
+                .map_err(|_| WindowError::SettingsShowFailed)?;
+            return Ok(());
+        }
         existing
             .emit_to(SETTINGS_LABEL, "assistant:page", page)
             .map_err(|_| WindowError::SettingsShowFailed)?;
         existing
     } else {
-        tauri::WebviewWindowBuilder::new(
-            &app,
-            SETTINGS_LABEL,
-            tauri::WebviewUrl::App(page.path().into()),
-        )
-        .title("REVA · Asisten")
-        .inner_size(740.0, 446.0)
-        .visible(false)
-        .decorations(false)
-        .shadow(false)
-        .transparent(true)
-        .always_on_top(true)
-        .skip_taskbar(true)
-        .resizable(false)
-        .on_navigation(|url| {
-            matches!(url.scheme(), "http" | "https")
-                && url.host_str() == Some("tauri.localhost")
-                && matches!(url.path(), "/" | "/index.html")
-        })
-        .build()
-        .map_err(|_| WindowError::SettingsUnavailable)?
+        let Some(path) = page.path() else {
+            return Ok(());
+        };
+        tauri::WebviewWindowBuilder::new(&app, SETTINGS_LABEL, tauri::WebviewUrl::App(path.into()))
+            .title("REVA · Asisten")
+            .inner_size(740.0, 446.0)
+            .visible(false)
+            .decorations(false)
+            .shadow(false)
+            .transparent(true)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .resizable(false)
+            .on_navigation(|url| {
+                matches!(url.scheme(), "http" | "https")
+                    && url.host_str() == Some("tauri.localhost")
+                    && matches!(url.path(), "/" | "/index.html")
+            })
+            .build()
+            .map_err(|_| WindowError::SettingsUnavailable)?
     };
     anchor_panel(&app, &window)?;
     let _ = window.unminimize();

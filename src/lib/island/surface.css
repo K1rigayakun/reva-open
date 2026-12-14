@@ -1,4 +1,4 @@
-.surface{height:100%;width:100%;background:linear-gradient(155deg,#434551fa 0%,#282934fa 46%,#1d1e27fa);border:1px solid #ffffff80;border-radius:30px;box-shadow:inset 0 2px 9px #ffffff21;overflow:hidden;color:#faf9ff;font:14px/1.45 'Segoe UI Variable','Segoe UI',sans-serif;animation:arrive .35s cubic-bezier(.22,.98,.37,1.03);scrollbar-width:thin;scrollbar-color:#ffffff44 transparent}
+.surface{height:100%;width:100%;background:var(--reva-panel,linear-gradient(155deg,#434551db 0%,#282934df 46%,#171923e0));border:1px solid #ffffff80;border-radius:30px;box-shadow:inset 0 2px 9px #ffffff21;overflow:hidden;color:#faf9ff;font:14px/1.45 'Segoe UI Variable','Segoe UI',sans-serif;animation:arrive .35s cubic-bezier(.22,.98,.37,1.03);scrollbar-width:thin;scrollbar-color:#ffffff44 transparent}
 @keyframes arrive{from{transform:translateY(-9px) scale(.97);opacity:.25}}
 .surface .line{display:flex;align-items:center;gap:8px}
 .surface .grow{flex:1;min-width:0}
@@ -6,11 +6,11 @@
 .surface button.round{border-radius:50%;padding:9px}
 .surface button:hover{background:#ffffff22}
 .surface button:disabled{opacity:.45;cursor:default}
-.surface button.accent,.surface button[aria-pressed=true]{background:#d7b7ff;color:#1b1227;font-weight:600}
-.surface button.accent:hover{background:#e4ceff}
+.surface button.accent,.surface button[aria-pressed=true]:not(.looks button):not(.palette button){background:var(--reva-accent,#d7b7ff);color:#1b1227;font-weight:600}
+.surface button.accent:hover{background:var(--reva-accent,#e4ceff)}
 .surface input,.surface select,.surface textarea{font:inherit;color:inherit;user-select:text;border:1px solid #ffffff1c;border-radius:12px;background:#16172065;padding:9px 11px}
 .surface input::placeholder,.surface textarea::placeholder{color:#c3c1cc}
-.surface :focus-visible{outline:2px solid #d8bdff;outline-offset:-2px}
+.surface :focus-visible{outline:2px solid var(--reva-accent,#d8bdff);outline-offset:-2px}
 .surface :is(p,article,span,div,td,th,li){user-select:text}
 .surface button *{user-select:none}
 @media(prefers-reduced-motion:reduce){.surface{animation:none}}

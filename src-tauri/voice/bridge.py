@@ -38,13 +38,43 @@ def local_journal(job):
     return reply(message, result)
 
 
+def recent_meeting():
+    # Only inspect dedicated recording folders for an explicit request. Never
+    # guess among recordings from the rest of the user's home directory.
+    documents = Path.home() / "Documents"
+    candidates = []
+    for folder in (documents / "REVA" / "Rapat", documents / "Zoom"):
+        try:
+            if not folder.is_dir() or folder.resolve() != folder.absolute():
+                continue
+            for pattern in ("*", "*/*"):
+                for entry in folder.glob(pattern):
+                    if (entry.suffix.lower() in {".wav", ".flac", ".mp3", ".ogg"}
+                            and entry.is_file() and entry.resolve().is_relative_to(folder)):
+                        stat = entry.stat()
+                        if 0 < stat.st_size <= 512 * 1024 * 1024 and 5 <= time.time() - stat.st_mtime < 86400:
+                            candidates.append((stat.st_mtime, entry))
+        except OSError:
+            continue
+    return max(candidates)[1] if candidates else None
+
+
+def narration(text):
+    if len(text) <= 180 and "\n" not in text:
+        return text
+    first = text.lstrip().lower()[:90]
+    for phrase in ("ringkasan", "jadwal", "daftar", "laporan", "perbandingan"):
+        if phrase in first:
+            return f"Ini {phrase} yang kamu minta. Selengkapnya ada di sebelah kanan."
+    return "Ini penjelasan yang kamu minta. Selengkapnya ada di sebelah kanan."
+
+
 def run(job):
     if job["op"] in ("savenote", "journal", "showjournal"):
         return local_journal(job)
     from providers import answer, synthesize, UserError
     from speech import audio_file, transcribe, voice_reference
     import soundfile as sf
-    import numpy as np
     root = tk.Tk()
     root.withdraw()
     root.attributes("-topmost", True)
@@ -67,40 +97,10 @@ def run(job):
                 sys.stdout.buffer.flush()
             prompt = transcribe(sound, "command", lang, 0, True)
             return reply("Perintah suara", prompt)
-        if op == "record":
-            import sounddevice as sd
-            if not island and not messagebox.askyesno("REVA · Mikrofon",
-                    "Rekam 6 detik mulai sekarang dan kirim audio ke Groq untuk ditranskrip?",
-                    parent=root, default=messagebox.NO):
-                raise UserError("Dibatalkan.")
-            banner = tk.Toplevel(root)
-            if island:
-                banner.withdraw()
-            banner.title("REVA · Mikrofon")
-            banner.attributes("-topmost", True)
-            stage = tk.Label(banner, text="Merekam…", font=("Segoe UI", 14), padx=32, pady=15)
-            stage.pack()
-            banner.update()
-            try:
-                with sd.RawInputStream(channels=1, samplerate=16000, dtype="int16") as stream:
-                    if island:
-                        sys.stdout.buffer.write(b'!listening\n')
-                        sys.stdout.buffer.flush()
-                    buf = bytearray()
-                    for step in range(60):
-                        stage.config(text=f"Merekam · {6-step//10} dtk")
-                        banner.update()
-                        chunk, lost = stream.read(1600)
-                        if lost:
-                            raise UserError("Audio terputus. Silakan ulangi.")
-                        buf.extend(chunk)
-            finally:
-                banner.destroy()
-            sound = np.frombuffer(buf, dtype="<i2").astype("float32") / 32768
-            return reply("Groq · Periksa teks sebelum melanjutkan.",
-                         transcribe(sound, "command", lang, 0, True))
         if op == "meeting":
-            path = filedialog.askopenfilename(parent=root, title="Pilih rekaman yang diizinkan",
+            path = recent_meeting() if job["text"] == "latest" else None
+            if path is None:
+                path = filedialog.askopenfilename(parent=root, title="Pilih rekaman yang diizinkan",
                     filetypes=[("Audio", "*.wav *.flac *.mp3 *.ogg")])
             if not path:
                 raise UserError("Dibatalkan.")
@@ -113,11 +113,12 @@ def run(job):
                     parent=root, default=messagebox.NO):
                 raise UserError("Dibatalkan.")
             notes = ["Groq · Transkrip tanpa label pembicara."]
-            text = transcribe(sound, "meeting", lang, job["people"], True,
+            text = transcribe(sound, "meeting", "auto", -1, True,
                               speaker_status=notes.append)
             return reply(notes[-1], text)
         if op in ("speak", "read"):
-            data, provider = synthesize(job["text"], voice_reference(lang), confirm)
+            spoken = narration(job["text"]) if op == "read" else job["text"]
+            data, provider = synthesize(spoken, voice_reference(lang), confirm)
             with sf.SoundFile(io.BytesIO(data)) as source:
                 if (source.format not in ("WAV", "MP3") or source.channels not in (1, 2)
                         or not 8000 <= source.samplerate <= 96000
@@ -127,7 +128,21 @@ def run(job):
                 with wave.open(audio, "wb") as out:
                     out.setparams((source.channels, 2, source.samplerate, 0, "NONE", ""))
                     out.writeframes(source.read(dtype="int16").tobytes())
-            winsound.PlaySound(audio.getvalue(), winsound.SND_MEMORY | winsound.SND_NODEFAULT)
+            # Acknowledge playback only after synthesis and decoding. Keep
+            # the full answer on this device when narrating a short intro.
+            def started():
+                sys.stdout.buffer.write(b"!playing\n")
+                sys.stdout.buffer.flush()
+
+            notify = threading.Timer(0.12, started)
+            if op == "read" and os.environ.get("REVA_VOICE_EVENTS") == "2":
+                notify.start()
+            try:
+                winsound.PlaySound(audio.getvalue(), winsound.SND_MEMORY | winsound.SND_NODEFAULT)
+            finally:
+                notify.cancel()
+                if notify.ident is not None:
+                    notify.join()
             return reply(provider + " · Selesai diputar.")
         if op in ("answer", "assistant", "gemini", "deepseek"):
             from calendar_id import date_answer

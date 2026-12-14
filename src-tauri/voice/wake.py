@@ -3,7 +3,6 @@ import threading
 import sys
 from pathlib import Path
 import os
-import time
 import numpy as np
 
 RATE = 16000
@@ -73,6 +72,9 @@ def capture(root, wake, standby=False):
     try:
         with sd.RawInputStream(channels=1, samplerate=RATE, dtype="int16") as stream:
             if listener:
+                if os.environ.get("REVA_VOICE_EVENTS") == "2":
+                    sys.stdout.buffer.write(b"!armed\n")
+                    sys.stdout.buffer.flush()
                 while True:
                     chunk, lost = stream.read(HOP)
                     if lost:
@@ -88,7 +90,6 @@ def capture(root, wake, standby=False):
             else:
                 banner.deiconify()
             banner.update()
-            start = time.monotonic()
             last = 0.0
             speech = 0
             consecutive = 0
@@ -99,7 +100,7 @@ def capture(root, wake, standby=False):
                 audio = bytes(chunk)
                 block = np.frombuffer(audio, dtype="<i2").astype("float32") / 32768
                 samples.append(block)
-                elapsed = time.monotonic() - start
+                elapsed = len(samples) * HOP / RATE
                 active = sum(vad.is_speech(audio[j:j+320], RATE) for j in range(0,len(audio),320))
                 if active >= 2 and float(np.max(np.abs(block))) > 0.006:
                     consecutive += 1
@@ -111,13 +112,18 @@ def capture(root, wake, standby=False):
                 banner.update()
                 if stopped:
                     break
-                if speech >= 5 and elapsed - last >= 1.1:
+                # Allow a thinking pause, then stop on silence, not elapsed wall time.
+                if speech >= 4 and elapsed - last >= 2.25:
                     break
-                if (elapsed >= 5 and speech < 5) or elapsed >= 18:
+                if elapsed >= 10 and speech < 4:
+                    break
+                if elapsed >= 60:
+                    if elapsed - last < 0.5:
+                        raise UserError("Perintah melebihi satu menit. Coba bagi menjadi dua.")
                     break
             banner.update()
     finally:
         banner.destroy()
-    if stopped or speech < 5:
+    if stopped or speech < 4:
         raise UserError("Tidak ada perintah." if not stopped else "Dibatalkan.")
     return np.concatenate(samples)

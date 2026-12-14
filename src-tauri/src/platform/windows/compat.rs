@@ -77,8 +77,9 @@ pub struct Binding {
 pub const BINDINGS: &[Binding] = &[
     Binding {
         capability: Capability::VoiceShortcut,
-        apis: "GetAsyncKeyState",
-        features: &["Win32_UI_Input_KeyboardAndMouse"],
+        apis: "GetAsyncKeyState, CUIAutomation, IUIAutomation::ElementFromHandle, RawViewWalker, \
+               CurrentBoundingRectangle, CurrentControlType, CurrentIsOffscreen",
+        features: &["Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Accessibility"],
         evidence: Evidence::Compiled,
     },
     Binding {

@@ -1,7 +1,8 @@
 //! Only the settings `WebView` may request these fixed operations. Credentials never cross IPC.
-mod display;
+pub mod display;
 mod journal;
 pub mod shortcut;
+mod tabs;
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::windows::process::CommandExt;
@@ -21,7 +22,6 @@ use crate::registry::DispatchFeatureRequest;
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Op {
-    Record,
     Meeting,
     Speak,
     Assistant,
@@ -133,12 +133,11 @@ fn exchange(
     pipes: Option<(std::process::ChildStdin, std::process::ChildStdout)>,
     input: &[u8],
     task: &Process,
-    manual: bool,
-    wait: bool,
+    request: &Request,
 ) -> Result<Reply, &'static str> {
     let (mut stdin, stdout) = pipes.ok_or("Layanan tidak tersedia.")?;
     stdin.write_all(input).map_err(|_| "Masukan terputus.")?;
-    if wait {
+    if matches!(request.op, Op::Wake | Op::Standby) {
         stdin.write_all(b"\n").map_err(|_| "Masukan terputus.")?;
         lock(task).trigger = Some(stdin);
     } else {
@@ -155,15 +154,24 @@ fn exchange(
         {
             return Err("Layanan terputus.");
         }
+        if lock(task).stopped {
+            return Err("Dihentikan.");
+        }
         let stage = match data.as_slice() {
+            b"!armed\n" if matches!(request.op, Op::Wake) => {
+                shortcut::armed(app, true);
+                continue;
+            }
+            b"!playing\n" if matches!(request.op, Op::Read) => {
+                shortcut::present(app, &request.text);
+                let _ = app.emit_to("island", "voice:playing", true);
+                continue;
+            }
             b"!listening\n" => "Mendengarkan…",
             b"!transcribing\n" => "Menyalin ucapan…",
             _ => break,
         };
-        if lock(task).stopped {
-            return Err("Dihentikan.");
-        }
-        shortcut::recording(app, manual, true);
+        shortcut::recording(app);
         shortcut::tell(app, stage);
     }
     if data.len() > 1_000_000 || stream.get_ref().limit() == 0 {
@@ -195,12 +203,26 @@ static NEXT_JOB: AtomicU64 = AtomicU64::new(1);
 
 fn run(app: &AppHandle, mut request: Request, jobs: &Jobs, epoch: u64) -> Result<Reply, String> {
     journal::route(&mut request)?;
+    if matches!(request.op, Op::Meeting) {
+        request.people = -1;
+        request.text = if app
+            .state::<AppCore>()
+            .settings_snapshot()
+            .granted_permissions
+            .contains(&crate::domain::feature::PermissionKind::LocalFilesOrStorage)
+            && request.text == "latest"
+        {
+            "latest".to_owned()
+        } else {
+            String::new()
+        };
+    }
     let (feature_id, action) = match request.op {
         Op::Journal | Op::ShowJournal => (236, "open"),
         Op::SaveNote => (236, "save"),
         Op::Note | Op::Dismiss => return Err("Masukan tidak valid.".into()),
         Op::Speak | Op::Read => (54, "play"),
-        Op::Record | Op::Meeting | Op::Wake | Op::Shortcut | Op::Standby => (61, "start"),
+        Op::Meeting | Op::Wake | Op::Shortcut | Op::Standby => (61, "start"),
         Op::Enable | Op::Disable | Op::Status => return Ok(shortcut::control(app, request.op)),
         Op::Gemini | Op::Assistant | Op::Deepseek | Op::Answer => (49, "open"),
         Op::Cancel => {
@@ -286,6 +308,7 @@ fn execute_job(
             let child = state.child.insert(
                 Command::new(python)
                     .env("REVA_ISLAND_V2", "1")
+                    .env("REVA_VOICE_EVENTS", "2")
                     .args(["-I", "-B", "-X", "utf8"])
                     .arg(script)
                     .creation_flags(0x0800_0000)
@@ -303,19 +326,7 @@ fn execute_job(
             Ok(())
         })
         .map_err(|_| "Gagal memulai layanan suara.")?;
-    let manual = matches!(request.op, Op::Record);
-    let outcome = exchange(
-        app,
-        pipes,
-        &input,
-        &task,
-        manual,
-        matches!(request.op, Op::Wake | Op::Standby),
-    );
-    if manual {
-        shortcut::recording(app, true, false);
-        shortcut::tell(app, "Perekaman selesai.");
-    }
+    let outcome = exchange(app, pipes, &input, &task, request);
     let (cancelled, cleanup) = finish(&task, outcome.is_err(), &signal);
     drop(admission);
     core.release(lease, cleanup);
@@ -351,7 +362,7 @@ pub async fn voice_action(window: WebviewWindow, request: Request) -> Result<Rep
     }
     let epoch = window.state::<Jobs>().1.load(SeqCst);
     if !matches!(request.op, Op::Cancel) {
-        shortcut::interrupt_manual(window.app_handle());
+        shortcut::interrupt_manual(window.app_handle())?;
     }
     tauri::async_runtime::spawn_blocking(move || {
         if window.get_webview_window("settings").is_none() {

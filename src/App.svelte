@@ -2,6 +2,7 @@
   import { isTauri } from '@tauri-apps/api/core';
   import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
   import Island from './lib/island/Island.svelte';
+  import { mountTheme } from './lib/island/theme';
   import Workspace from './lib/island/Workspace.svelte';
   import Notes from './lib/island/Notes.svelte';
   import Transcript from './lib/voice/Transcript.svelte';
@@ -12,6 +13,9 @@
   let windowLabel = $state('browser');
   let bridgeError = $state<string | null>(null);
   let pingCount = $state(0);
+  $effect(() => {
+    if (mounted && hostMode === 'tauri-webview2') return mountTheme(windowLabel === 'island');
+  });
 
   $effect(() => {
     mounted = true;

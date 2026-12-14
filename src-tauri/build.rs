@@ -18,6 +18,7 @@ const COMMANDS: &[&str] = &[
     "island_days",
     "island_tint",
     "island_microphone",
+    "island_display",
     "note_window",
     "api_keys",
 ];

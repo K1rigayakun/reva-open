@@ -10,7 +10,7 @@ export function publishRegions(root: HTMLElement) {
   const controller=new AbortController();
   const signal=controller.signal;
   function targets():InteractiveRegion[] {
-    if(document.hidden || root.querySelector('.hidden-idle[data-state=tiny]'))return [];
+    if(document.hidden || root.querySelector('#scene[data-state=hidden]'))return [];
     const boxes:InteractiveRegion[]=[];
     for(const el of root.querySelectorAll<HTMLElement>('.glass')){
       if(el.inert || getComputedStyle(el).visibility==='hidden')continue;
@@ -41,14 +41,16 @@ export function publishRegions(root: HTMLElement) {
         if(disposed||epoch!==generation)continue;
         const regions=targets(),dpiScale=devicePixelRatio;
         const key=JSON.stringify([regions,dpiScale,innerWidth,innerHeight]);
-        if(key===signature)continue;
+        if(key===signature){ready=true;continue}
         ready=false;
         const m=await invokeCommand('measure_interactive_geometry',{webviewSession:session});
         if(disposed||epoch!==generation)continue;
         if(m.webviewSession!==session || Math.abs(m.clientBoundsPhysical.width-innerWidth*dpiScale)>1.5 ||
            Math.abs(m.clientBoundsPhysical.height-innerHeight*dpiScale)>1.5 || dpiScale!==devicePixelRatio)
            throw Error('layout/drift');
-        if(JSON.stringify(targets())!==JSON.stringify(regions)){dirty=true;continue}
+        if(JSON.stringify(targets())!==JSON.stringify(regions)){
+          clearTimeout(retry);retry=setTimeout(sync,36);break;
+        }
         const next=Math.max(revision,m.effective?.revision??0)+1;
         await invokeCommand('update_interactive_regions',{webviewSession:session,revision:next,dpiScale,regions,geometryProof:m.geometryProof});
         revision=next;

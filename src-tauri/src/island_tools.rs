@@ -1,9 +1,6 @@
 //! Narrow desktop surface commands. Webviews never submit filesystem paths.
 use crate::{
-    app::AppCore,
-    commands::{self, Surface},
-    error::ErrorCode as _,
-    policy::leases::Cleanup,
+    app::AppCore, commands::Surface, error::ErrorCode as _, policy::leases::Cleanup,
     registry::DispatchFeatureRequest,
 };
 use serde_json::Value;
@@ -46,6 +43,11 @@ pub fn spoken(app: &AppHandle, text: &str) -> bool {
         "grafik",
         "diagram",
         "pdf",
+        "transkrip rapat",
+        "transkripsikan rapat",
+        "transkripsikan rekaman",
+        "salin rekaman",
+        "transkrip rekaman",
         "jadwal besok",
         "kalender",
         "jadwal hari ini",
@@ -86,18 +88,15 @@ pub fn spoken(app: &AppHandle, text: &str) -> bool {
     if let Ok(mut slot) = PROMPT.lock() {
         *slot = Some(text.to_owned());
     }
-    let handle = app.clone();
-    tauri::async_runtime::spawn(async move {
-        if commands::open_settings_window(handle.clone(), Some(Surface::Tool))
-            .await
-            .is_err()
-        {
-            if let Ok(mut slot) = PROMPT.lock() {
-                *slot = None;
-            }
-            let _ = handle.emit_to("island", "voice:state", "Alat belum tersedia.");
+    if app
+        .emit_to("island", "assistant:request", Surface::Tool)
+        .is_err()
+    {
+        if let Ok(mut slot) = PROMPT.lock() {
+            *slot = None;
         }
-    });
+        let _ = app.emit_to("island", "voice:state", "Alat belum tersedia.");
+    }
     true
 }
 fn run(window: &WebviewWindow, request: &Value) -> Result<Value, String> {
@@ -328,7 +327,12 @@ pub async fn island_days(window: WebviewWindow) -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub async fn note_window(window: WebviewWindow, id: String, action: String) -> Result<(), String> {
+pub async fn note_window(
+    window: WebviewWindow,
+    id: String,
+    action: String,
+    position: Option<[i32; 2]>,
+) -> Result<(), String> {
     if id.len() != 36 || !id.bytes().all(|x| x.is_ascii_hexdigit() || x == b'-') {
         return Err(CLOSED.into());
     }
@@ -336,17 +340,24 @@ pub async fn note_window(window: WebviewWindow, id: String, action: String) -> R
     if window.label() == label {
         return match action.as_str() {
             "close" => window.close().map_err(|_| CLOSED.into()),
+            "locate" => {
+                let pos = window.outer_position().map_err(|_| CLOSED)?;
+                window
+                    .emit_to(&label, "paper:place", pos)
+                    .map_err(|_| CLOSED.into())
+            }
             "drag" => window.start_dragging().map_err(|_| CLOSED.into()),
             _ => Err(CLOSED.into()),
         };
     }
-    if window.label() != "settings" || action != "open" {
+    if window.label() != "settings" || !matches!(action.as_str(), "open" | "restore") {
         return Err(CLOSED.into());
     }
     access(&window.state::<AppCore>(), 211, "open")?;
+    access(&window.state::<AppCore>(), 236, "open")?;
     let app = window.app_handle();
     if let Some(open) = app.get_webview_window(&label) {
-        return open.set_focus().map_err(|_| CLOSED.into());
+        return open.set_always_on_bottom(true).map_err(|_| CLOSED.into());
     }
     if app
         .webview_windows()
@@ -364,7 +375,7 @@ pub async fn note_window(window: WebviewWindow, id: String, action: String) -> R
             .decorations(false)
             .transparent(true)
             .shadow(false)
-            .always_on_top(true)
+            .always_on_bottom(true)
             .skip_taskbar(true)
             .resizable(false)
             .on_navigation(|url| {
@@ -375,29 +386,47 @@ pub async fn note_window(window: WebviewWindow, id: String, action: String) -> R
             .visible(false)
             .build()
             .map_err(|_| FAIL)?;
-    if let (Ok(cursor), Ok(Some(monitor)), Ok(size)) = (
-        app.cursor_position(),
-        window.current_monitor(),
-        paper.outer_size(),
-    ) {
-        let work = monitor.work_area();
-        let x = (cursor.x - 55.).clamp(
-            f64::from(work.position.x),
-            f64::from(
-                work.position
-                    .x
-                    .saturating_add_unsigned(work.size.width.saturating_sub(size.width)),
-            ),
-        );
-        let y = (cursor.y - 20.).clamp(
-            f64::from(work.position.y),
-            f64::from(
-                work.position
-                    .y
-                    .saturating_add_unsigned(work.size.height.saturating_sub(size.height)),
-            ),
-        );
-        let _ = paper.set_position(tauri::PhysicalPosition::new(x, y));
-    }
-    paper.show().map_err(|_| FAIL.into())
+    place_paper(&paper, position)?;
+    let owner = paper.clone();
+    paper.on_window_event(move |event| {
+        if let tauri::WindowEvent::Moved(pos) = event {
+            let _ = owner.emit_to(owner.label(), "paper:place", pos);
+        }
+    });
+    paper.show().map_err(|_| FAIL.to_owned())?;
+    paper.set_always_on_bottom(true).map_err(|_| FAIL.into())
+}
+
+fn place_paper(paper: &WebviewWindow, position: Option<[i32; 2]>) -> Result<(), String> {
+    let cursor = paper.cursor_position().map_err(|_| FAIL)?;
+    let (x, y) = position.map_or((cursor.x - 55., cursor.y - 20.), |[x, y]| {
+        (f64::from(x), f64::from(y))
+    });
+    let monitor = paper
+        .monitor_from_point(x + 55., y + 20.)
+        .ok()
+        .flatten()
+        .or_else(|| paper.primary_monitor().ok().flatten())
+        .ok_or(FAIL)?;
+    let work = monitor.work_area();
+    let size = tauri::LogicalSize::new(320., 300.).to_physical::<u32>(monitor.scale_factor());
+    let fit = |n: f64, origin: i32, limit: u32| {
+        n.clamp(
+            f64::from(origin),
+            f64::from(origin.saturating_add_unsigned(limit)),
+        )
+    };
+    let pos = tauri::PhysicalPosition::new(
+        fit(
+            x,
+            work.position.x,
+            work.size.width.saturating_sub(size.width),
+        ),
+        fit(
+            y,
+            work.position.y,
+            work.size.height.saturating_sub(size.height),
+        ),
+    );
+    paper.set_position(pos).map_err(|_| FAIL.into())
 }

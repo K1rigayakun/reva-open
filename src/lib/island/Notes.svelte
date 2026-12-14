@@ -10,8 +10,9 @@
   const colors:Record<string,string>={lilac:'#d2b6ff',blue:'#91d5ff',rose:'#ffbaca',amber:'#ffda8b'};
   const labels:Record<string,string>={lilac:'Ungu',blue:'Biru',rose:'Merah muda',amber:'Kuning'};
   function fresh(t:Target={}):Note{
-    return {id:crypto.randomUUID(),text:t.text||'',revision:'',day:t.day||'',color:'lilac',link:'',updated:0,pinned:false};
+    return {id:crypto.randomUUID(),text:t.text||'',revision:'',day:t.day||'',color:'amber',link:'',updated:0,pinned:false};
   }
+  const calendarDay=$derived(target.day||'');
   let current=$state<Note>(fresh()), saved=$state(''), all=$state<Note[]>([]);
   let ready=$state(false),busy=$state(false), preview=$state(false), closing=$state(false);
   let error=$state<unknown>(), feature=$state(236), message=$state(''), search=$state('');
@@ -32,7 +33,8 @@
   async function refresh(initial=false){
     const ticket=++seq;
     try{
-      const rows=(await tool<Note[]>('list',{id:floatingId})).filter(Boolean);
+      const rows=(await tool<Note[]>('list',{id:floatingId})).filter(n=>
+        n && (floatingId ? n.id===floatingId : n.day===calendarDay));
       if(ticket!==seq)return;
       all=rows;
       if(initial){
@@ -53,6 +55,7 @@
     if(!ready||busy||!current.text.trim())return;
     busy=true;error=undefined;
     try{
+      if(calendarDay&&!current.day){message='Pilih tanggal agenda.';return}
       const record=await tool<Note>('save',$state.snapshot(current));
       select(record,true);
       message='Tersimpan';void refresh();
@@ -67,7 +70,12 @@
     finally{busy=false}
   }
   async function detach(){
-    if(dirty||!current.revision){message='Simpan dulu untuk menempel di layar.';return}
+    if(busy||!ready)return;
+    if(!current.text.trim()){message='Tulis sesuatu untuk ditempel.';return}
+    if(dirty||!current.revision){
+      await save();
+      if(dirty||!current.revision||error){retry=()=>void detach();return}
+    }
     error=undefined;
     try{await paper(current.id,'open');message='Ditempel di layar'}
     catch(e){failure(e,211,detach)}
@@ -78,20 +86,34 @@
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);drag={x:e.screenX,y:e.screenY};
   }
   function move(e:PointerEvent){
-    if(drag&&Math.hypot(e.screenX-drag.x,e.screenY-drag.y)>36){
-      drag=null;void detach();
-    }
+    if(!drag)return;
+    const grip=e.currentTarget as HTMLElement;
+    grip.style.setProperty('--pull',Math.min(1,Math.hypot(e.screenX-drag.x,e.screenY-drag.y)/55).toString());
+  }
+  function release(e:PointerEvent){
+    const pull=drag;
+    drag=null;
+    (e.currentTarget as HTMLElement).style.removeProperty('--pull');
+    if(pull&&Math.hypot(e.screenX-pull.x,e.screenY-pull.y)>30)void detach();
   }
   async function fold(){
-    if(dirty||busy){message='Simpan atau batalkan dulu.';return}
+    if(busy)return;
+    if(dirty){await save();if(dirty||error)return}
     closing=true;
-    await new Promise(resolve=>setTimeout(resolve,195));
-    try{await paper(floatingId,'close')}catch(e){closing=false;message=problem(e)}
+    if(!matchMedia("(prefers-reduced-motion: reduce)").matches)await new Promise(resolve=>setTimeout(resolve,320));
+    const key='reva.paper.'+floatingId;
+    const previous=localStorage.getItem(key);
+    localStorage.removeItem(key);
+    try{await paper(floatingId,'close')}catch(e){if(previous)localStorage.setItem(key,previous);closing=false;message=problem(e)}
   }
   onMount(()=>{
+    const position=floatingId?listen<{x:number;y:number}>('paper:place',e=>{
+      if(!closing)localStorage.setItem('reva.paper.'+floatingId,JSON.stringify([e.payload.x,e.payload.y]));
+    }):undefined;
+    if(position)void position.then(()=>paper(floatingId,'locate')).catch(e=>message=problem(e));
     const sub=listen('notes:changed',()=>void refresh());
     void refresh(true);
-    return ()=>{seq++;void sub.then(off=>off())};
+    return ()=>{seq++;if(position)void position.then(off=>off());void sub.then(off=>off())};
   });
 </script>
 
@@ -99,21 +121,21 @@
   {#if !floatingId}
     <aside>
       <div class="line">
-        <input aria-label="Cari catatan" placeholder="Cari catatan" bind:value={search}/>
-        <button class="round" aria-label="Catatan baru" title="Catatan baru" onclick={()=>select(fresh())}><IslandIcon name="plus"/></button>
+        <input aria-label="Cari catatan" placeholder={calendarDay?'Cari di tanggal ini':'Cari catatan cepat'} bind:value={search}/>
+        <button class="round" aria-label="Catatan baru" title="Catatan baru" onclick={()=>select(fresh({day:calendarDay}))}><IslandIcon name="plus"/></button>
       </div>
       <div class="tiles">
         {#each shown as n (n.id)}
           <button style:--mark={colors[n.color]} class:selected={current.id===n.id} onclick={()=>select(n)}>
             <span>{n.text}</span><small>{n.pinned?'Disematkan':n.day||new Date(n.updated).toLocaleDateString('id-ID',{day:'numeric',month:'short'})}</small>
           </button>
-        {:else}<p>{search?'Tidak ditemukan.':'Catatan tersimpan akan muncul di sini.'}</p>{/each}
+        {:else}<p>{search?'Tidak ditemukan.':calendarDay?'Belum ada catatan pada tanggal ini.':'Catatan cepat tersimpan di sini.'}</p>{/each}
       </div>
     </aside>
   {/if}
   <section>
     <div class="line tools">
-      <button class="grip" aria-label={floatingId?'Geser catatan':'Tarik catatan ke desktop'} onpointerdown={begin} onpointermove={move} onpointerup={()=>drag=null} onpointercancel={()=>drag=null}><i></i></button>
+      <button class="grip" aria-label={floatingId?'Geser catatan':'Tarik catatan ke desktop'} onpointerdown={begin} onpointermove={move} onpointerup={release} onpointercancel={e=>{drag=null;e.currentTarget.style.removeProperty("--pull")}}><i></i></button>
       {#each Object.keys(colors) as c (c)}
         <button class="swatch" style:background={colors[c]} aria-label={labels[c]} aria-pressed={current.color===c} disabled={!ready||busy} onclick={()=>current.color=c}></button>
       {/each}
@@ -133,11 +155,13 @@
         {/each}
       </div>
     {:else}
-      <textarea aria-label="Isi catatan" bind:this={editor} bind:value={current.text} maxlength="16000" disabled={!ready||busy} placeholder="Tulis di sini…" onkeydown={e=>{if(e.ctrlKey&&e.key==='s'){e.preventDefault();void save()}}}></textarea>
+      <textarea aria-label="Isi catatan" bind:this={editor} bind:value={current.text} maxlength="16000" disabled={!ready||busy} placeholder={calendarDay?'Apa yang perlu diingat pada tanggal ini?':'Tulis catatan cepat…'} onkeydown={e=>{if(e.ctrlKey&&e.key==='s'){e.preventDefault();void save()}}}></textarea>
     {/if}
     {#if !floatingId}
       <div class="line">
-        <input type="date" title="Tautkan ke kalender" aria-label="Tanggal catatan" disabled={busy} bind:value={current.day}/>
+        {#if calendarDay}
+          <input type="date" title="Tanggal kalender" aria-label="Tanggal catatan" readonly value={calendarDay}/>
+        {/if}
         <input placeholder="Tautan atau topik terkait" aria-label="Topik terkait" disabled={busy} maxlength="140" bind:value={current.link}/>
       </div>
     {/if}
@@ -159,8 +183,28 @@
 </div>
 <style>
  .notebook{height:100%;display:grid;grid-template-columns:236px 1fr;gap:16px;min-height:0;grid-template-rows:1fr}
- .notebook.floating{display:block;padding:15px;border-radius:22px 7px 22px 22px;background:linear-gradient(155deg,color-mix(in srgb,var(--paper) 24%,#282832),#222129 92%);transform-origin:top right}
- .notebook.closing{animation:fold .2s ease-in forwards}
+ .notebook.floating{display:block;position:relative;transform-origin:top right}
+ .notebook.floating{border:0;padding:10px 14px 7px;border-radius:3px;isolation:isolate;color:#332d28;
+   clip-path:polygon(0 0,100% 0,100% calc(100% - 29px),calc(100% - 29px) 100%,0 100%);
+   background:linear-gradient(175deg,#ffffff48,transparent 25%,#6744190a 85%,#6943221f),
+     linear-gradient(#64522915 0 40px,transparent 40px),color-mix(in srgb,var(--paper) 63%,#fffbe8);
+   box-shadow:inset 0 1px 1px #ffffffaf,inset 0 -1px 2px #7e642926}
+ .notebook.floating:after{content:"";position:absolute;bottom:0;right:0;width:29px;height:29px;border-top-left-radius:4px;
+   background:linear-gradient(138deg,#fffef6 10%,var(--paper) 51%,#0000 52%);box-shadow:-3px -3px 6px #492c1828;pointer-events:none}
+ .notebook.floating :is(textarea,.preview){color:#302b28;line-height:26px;font-size:17px;padding:0 5px;
+   background:repeating-linear-gradient(transparent 0 25px,#56391720 25px 26px)}
+ .notebook.floating textarea::placeholder{color:#605448}
+ .floating button:not(.swatch){background:transparent;color:#392e25}
+ .floating button:not(.swatch):hover{background:#44362113}
+ .floating button.swatch{outline:1px solid #513a282b}
+ .floating button.swatch[aria-pressed=true]{outline:1.5px solid #513a28}
+ .floating .notice{color:#554738;min-height:15px}
+ .floating .footer{padding-right:16px}
+ .floating i{border-color:#725d44}
+ .floating .tools{flex-shrink:0}
+ .grip:active{transform:translateY(calc(7px * var(--pull,0))) rotate(calc(-7deg * var(--pull,0)));cursor:grabbing}
+ .notebook.closing{animation:fold .32s ease-in forwards}
+ @media(prefers-reduced-motion:reduce){.notebook.closing{animation:none}}
  @keyframes fold{to{opacity:0;transform:perspective(340px) rotateX(-45deg) scale(.54)}}
  aside,section{display:flex;flex-direction:column;min-width:0;min-height:0;gap:10px}
  section{border-radius:20px;padding:12px 14px 6px;background:linear-gradient(155deg,color-mix(in srgb,var(--paper) 17%,#24252d),#18191fa8);height:100%}

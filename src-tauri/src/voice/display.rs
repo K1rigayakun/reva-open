@@ -1,9 +1,12 @@
 //! Passive cursor proximity and transcript display. Never inspect page titles or contents.
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter as _, Manager as _, PhysicalPosition};
 use windows::Win32::{
-    Foundation::{POINT, RECT},
-    UI::WindowsAndMessaging::{GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowRect},
+    Foundation::POINT,
+    UI::WindowsAndMessaging::{
+        GA_ROOT, GetAncestor, GetCursorPos, GetWindowThreadProcessId, WindowFromPoint,
+    },
 };
 
 #[derive(serde::Serialize, Copy, Clone, PartialEq, Eq)]
@@ -13,41 +16,32 @@ struct Pointer {
     covered: bool,
 }
 
-fn obscures_tabs(left: i32, top: i32, right: i32, tab_height: i32) -> bool {
-    let mut bounds = RECT::default();
-    let mut class = [0_u16; 96];
-    // SAFETY: Passive queries only. Windows checks the borrowed foreground handle.
-    // The rect and class buffers are writable and live until both calls return.
-    let length = unsafe {
-        let window = GetForegroundWindow();
-        if window.is_invalid() || GetWindowRect(window, &raw mut bounds).is_err() {
-            return false;
-        }
-        GetClassNameW(window, &mut class)
-    };
-    if bounds.right <= left
-        || bounds.left >= right
-        || bounds.top > top.saturating_add(tab_height)
-        || bounds.top.saturating_add(tab_height) < top
-    {
-        return false;
+static MONITOR: AtomicUsize = AtomicUsize::new(0);
+static AVOID: AtomicBool = AtomicBool::new(true);
+
+#[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects an owned window"
+)]
+pub fn island_display(
+    window: tauri::WebviewWindow,
+    screen: usize,
+    avoid: bool,
+) -> Result<(), &'static str> {
+    if window.label() != "island" || screen > 64 {
+        return Err("Layar tidak tersedia.");
     }
-    let Some(name) = usize::try_from(length)
-        .ok()
-        .and_then(|len| class.get(..len))
-    else {
-        return false;
-    };
-    matches!(
-        String::from_utf16_lossy(name).as_str(),
-        "Chrome_WidgetWin_1"
-            | "MozillaWindowClass"
-            | "ApplicationFrameWindow"
-            | "CASCADIA_HOSTING_WINDOW_CLASS"
-    )
+    MONITOR.store(screen, Ordering::Relaxed);
+    AVOID.store(avoid, Ordering::Relaxed);
+    Ok(())
 }
 
-fn pointer(app: &AppHandle) -> Option<Pointer> {
+fn pointer(
+    app: &AppHandle,
+    tabs: &mut super::tabs::Tabs,
+    monitor: &tauri::Monitor,
+) -> Option<Pointer> {
     let island = app.get_webview_window("island")?;
     let position = island.outer_position().ok()?;
     let width = i32::try_from(island.outer_size().ok()?.width).ok()?;
@@ -55,30 +49,65 @@ fn pointer(app: &AppHandle) -> Option<Pointer> {
     let mut cursor = POINT::default();
     // SAFETY: The OS writes one point to a valid local on success.
     unsafe { GetCursorPos(&raw mut cursor) }.ok()?;
-    let center = position.x.saturating_add(width / 2);
+    let work = monitor.work_area();
+    let center = work.position.x.saturating_add_unsigned(work.size.width / 2);
     let x = f64::from(cursor.x.abs_diff(center)) / dpi;
-    let y = f64::from(cursor.y.saturating_sub(position.y)) / dpi;
-    let radius = (width / 2).min(130);
+    let y = f64::from(cursor.y.saturating_sub(work.position.y)) / dpi;
+    let radius = tauri::LogicalSize::new(60., 46.).to_physical::<i32>(dpi);
+    let offset = if AVOID.load(Ordering::Relaxed) {
+        tabs.sample(center, work.position.y, radius.width, radius.height)
+    } else {
+        0
+    };
+    let target = PhysicalPosition::new(
+        center.saturating_sub(width / 2),
+        work.position.y.saturating_add(offset),
+    );
+    if position != target {
+        island.set_position(target).ok()?;
+        if let Some(panel) = app
+            .get_webview_window("settings")
+            .filter(|p| p.is_visible().unwrap_or(false))
+        {
+            let _ = crate::commands::anchor_panel(app, &panel);
+        }
+    }
+    let bottom = f64::from(offset) / dpi;
     Some(Pointer {
-        zone: if x < 65.0 && (0.0..=3.0).contains(&y) {
+        zone: if x <= 112.0 && (0.0..=6.0).contains(&y) {
             "edge"
-        } else if x < 78.0 && (0.0..=40.0).contains(&y) {
+        } else if x <= 112.0 && (bottom..=bottom + 56.0).contains(&y) {
             "near"
-        } else if x < 425.0 && (0.0..=63.0).contains(&y) {
+        } else if x <= 170.0 && (0.0..=bottom + 80.0).contains(&y) {
             "over"
         } else {
             "far"
         },
-        covered: obscures_tabs(
-            center.saturating_sub(radius),
-            position.y,
-            center.saturating_add(radius),
-            52,
-        ),
+        covered: offset > 0,
     })
 }
 
+// Only on a new press. The transparent part of the overlay belongs to
+// whichever window actually receives the click, even on a second monitor.
+pub(super) fn outside_app() -> bool {
+    let mut cursor = POINT::default();
+    let mut pid = 0;
+    // SAFETY: Passive queries on a borrowed HWND. Both output buffers live
+    // through the calls. Unknown hit targets leave the current UI untouched.
+    unsafe {
+        if GetCursorPos(&raw mut cursor).is_err() {
+            return false;
+        }
+        let root = GetAncestor(WindowFromPoint(cursor), GA_ROOT);
+        !root.is_invalid()
+            && GetWindowThreadProcessId(root, Some(&raw mut pid)) != 0
+            && pid != std::process::id()
+    }
+}
+
 pub(super) struct Observer {
+    monitors: Vec<tauri::Monitor>,
+    tabs: super::tabs::Tabs,
     last: Option<Pointer>,
     next: Instant,
     heartbeat: Instant,
@@ -87,6 +116,8 @@ pub(super) struct Observer {
 impl Observer {
     pub(super) fn new() -> Self {
         Self {
+            monitors: Vec::new(),
+            tabs: super::tabs::Tabs::new(),
             last: None,
             next: Instant::now(),
             heartbeat: Instant::now(),
@@ -99,10 +130,39 @@ impl Observer {
             return;
         }
         self.next = now + Duration::from_millis(80);
-        let Some(point) = pointer(app) else {
+        if self.monitors.is_empty() || now >= self.heartbeat {
+            self.monitors = app.available_monitors().unwrap_or_default();
+            if app.get_webview_window("settings").is_some() {
+                let _ = app.emit_to("settings", "screen:count", self.monitors.len());
+            }
+        }
+        let Some(monitor) = MONITOR
+            .load(Ordering::Relaxed)
+            .checked_sub(1)
+            .and_then(|i| self.monitors.get(i))
+            .or_else(|| {
+                let cursor = app.cursor_position().ok()?;
+                self.monitors.iter().find(|m| {
+                    let p = m.position();
+                    let (x, y) = (cursor.x - f64::from(p.x), cursor.y - f64::from(p.y));
+                    (0.0..f64::from(m.size().width)).contains(&x)
+                        && (0.0..f64::from(m.size().height)).contains(&y)
+                })
+            })
+        else {
+            return;
+        };
+        let Some(point) = pointer(app, &mut self.tabs, monitor) else {
             return;
         };
         if self.last != Some(point) || now >= self.heartbeat {
+            // Restore the host's configured z-order without stealing focus.
+            if let Some(bar) = app
+                .get_webview_window("island")
+                .filter(|bar| matches!(bar.is_always_on_top(), Ok(false)))
+            {
+                let _ = bar.set_always_on_top(true);
+            }
             self.last = Some(point);
             self.heartbeat = now + Duration::from_secs(1);
             let _ = app.emit_to("island", "voice:proximity", point);
@@ -113,9 +173,15 @@ impl Observer {
 /// Remove transient text as well as hiding its window. Never touch saved notes.
 pub(super) fn dismiss_reply(app: &AppHandle) {
     let _ = app.emit_to("island", "voice:reply", "");
-    if let Some(panel) = app.get_webview_window("transcript") {
+    close_transcript(app);
+}
+
+pub(super) fn close_transcript(app: &AppHandle) {
+    if let Some(panel) = app
+        .get_webview_window("transcript")
+        .filter(|p| p.is_visible().unwrap_or(false))
+    {
         let _ = panel.emit_to("transcript", "voice:transcript", "");
-        let _ = panel.hide();
     }
 }
 
@@ -140,7 +206,7 @@ pub(super) fn transcript(app: &AppHandle, body: &str) -> Result<(), tauri::Error
         .y
         .saturating_add_unsigned(area.size.height.saturating_sub(size.height).min(86));
     panel.set_position(PhysicalPosition::new(x, y))?;
-    panel.set_ignore_cursor_events(true)?;
+    panel.set_ignore_cursor_events(false)?;
     panel.emit_to("transcript", "voice:transcript", body)?;
     panel.show()
 }

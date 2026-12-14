@@ -80,6 +80,7 @@ fn main() -> anyhow::Result<()> {
             island_tools::island_days,
             island_tools::island_tint,
             voice::shortcut::island_microphone,
+            voice::display::island_display,
             island_tools::note_window,
             api_keys::api_keys
         ])

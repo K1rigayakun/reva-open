@@ -5,8 +5,7 @@ Use the Windows desktop build. The browser contains an offline demonstration. Th
 Meeting recordings default to automatic speaker separation on this device. The
 input is a mono mix. The local model estimates voices, not participant names or
 attendance. Counts and labels can be wrong, especially for overlapping or brief
-turns. The optional correction applies to one successful transcription. A count
-of -1 selects automatic detection, 0 disables labels, and 1–12 requests a count.
+turns. The desktop app chooses the speaker count automatically.
 Microphone commands never run speaker separation. If local separation is
 unavailable, the transcript is still returned without labels.
 
@@ -37,7 +36,7 @@ Open **Asisten pribadi → Kunci API** inside REVA. Review the session permissio
 
 The settings page receives only provider names and storage status. There is no command to show or copy the saved key. **Tersimpan** confirms local storage only. Saving does not call the provider or check its quota. If you paste a key, it can remain on your clipboard. Only use a trusted Windows account and a trusted build. Keep keys out of chat, source files and screenshots.
 
-Groq handles audio recognition, Gemini answers voice commands, and Fish handles speech. Direct DeepSeek Flash is optional for typed requests. The two OpenRouter entries are separate credentials.
+Groq handles audio recognition, Gemini answers voice commands, and Fish handles speech. Direct DeepSeek Flash is optional for clients that select it. The two OpenRouter entries are separate credentials.
 
 ## Optional local models
 
@@ -52,9 +51,13 @@ Only download assets you have permission to use. Put the following under the loc
 
 ## Use the desktop app
 
-Build using the README instructions in the same shell. Only run one instance. Choose **Buka asisten** and review session permissions. Safe Mode needs several seconds to check its state. Hold **Alt + R + V** together to start an Indonesian command. The shortcut checks those key states without intercepting other applications' shortcuts. Watch for **Mendengarkan** on the island. A pause ends the recording. Long replies appear in the right panel and advance automatically. **Esc** dismisses the temporary transcript and cancels active voice capture.
+Build using the README instructions in the same shell. Choose **Pengaturan → Suara**. Grant voice access for the current session. Safe Mode checks can take a few seconds. Wait for **Siap mendengarkan**. This status comes from the microphone stream after the local keyword model loads.
 
-**Aktifkan Hey Reva** starts continuous local keyword detection for this session. It continues with the settings panel closed. Select **Matikan Hey Reva** to stop it. Ambient voices can trigger it, so switch it off during private conversations. After activation, command audio goes to Groq, then the transcript goes to Gemini. Fish speaks the first 295 characters. Only the text answer is displayed if synthesis fails and the panel is open. This version answers questions and drafts content. It has no WhatsApp, calendar or file control through model output.
+**Hey Reva** starts with voice access and works with the panel closed. Disable it for private conversations. Ambient sound can trigger the detector. Only the command following the trigger goes to Groq. **Alt + R + V** also starts a command. A pause of roughly two seconds ends a spoken request. Commands have a one-minute limit. **Esc** stops recording or playback. Use another wake phrase or the shortcut to interrupt speech.
+
+A long answer appears as a scrollable transcript on the right when narration starts. Fish receives only a short introduction for long answers. If speech fails the text stays available. A sensitive answer can be displayed silently.
+
+Ask for **Transkrip rapat terakhir** to transcribe audio. With local file permission, REVA considers WAV, FLAC, MP3 and OGG recordings from the last day in `Documents/Zoom` and `Documents/REVA/Rapat`, including one subfolder. If no supported recording is available the assistant asks for a file. Confirm participant consent and the file before upload. This does not automatically record live meetings.
 
 Fish first uses the direct free route. On a quota response, REVA asks before sharing the script and voice ID with [Fish S3 Pro free on OpenRouter](https://openrouter.ai/fish-audio/s3-pro%3Afree/). Declining ends the request. A second quota response can offer [S2.1 Pro](https://openrouter.ai/fish-audio/s2.1-pro) with a separate payment confirmation. Voice compatibility and model availability depend on the account. DeepSeek requests can offer paid OpenRouter Flash when the direct provider reports insufficient balance. Missing credentials, model errors and connection failures do not trigger paid retries.
 
