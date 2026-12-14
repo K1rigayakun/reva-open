@@ -1,0 +1,40 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "app": {
+    "security": {
+      "capabilities": [
+        "island",
+        {
+          "identifier": "layout-harness-client-bounds",
+          "windows": ["island"],
+          "permissions": [
+            "core:window:allow-inner-position",
+            "core:window:allow-inner-size",
+            "allow-resize-interactive-geometry",
+            "core:event:allow-emit"
+          ]
+        }
+      ]
+    },
+    "windows": [
+      {
+        "label": "island",
+        "title": "Reva layout harness",
+        "url": "tests/windows-integration/layout-harness/index.html",
+        "width": 880,
+        "height": 64,
+        "transparent": true,
+        "decorations": false,
+        "shadow": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "maximizable": false,
+        "minimizable": false,
+        "focus": false,
+        "focusable": false,
+        "visible": true
+      }
+    ]
+  }
+}

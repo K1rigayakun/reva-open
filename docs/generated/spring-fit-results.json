@@ -1,0 +1,71 @@
+{
+  "algorithm": "Svelte tick_spring source simulation at 60 Hz, normalized dt=1",
+  "source": "https://github.com/sveltejs/svelte/blob/main/packages/svelte/src/motion/spring.js",
+  "svelteMinimum": "5.8.0 (Spring class)",
+  "precision": 0.01,
+  "note": "Quantized to frame cadence; validate on exact lockfile version and Windows WebView2.",
+  "presets": {
+    "pointer-impact-rebound": {
+      "targetSettleMs": 180,
+      "stiffness": 0.27,
+      "damping": 0.63,
+      "precision": 0.01,
+      "frames": 11,
+      "settleMs": 183.33,
+      "overshoot": 0.02965,
+      "undershoot": 0.0,
+      "finalValue": 1.006635
+    },
+    "pill-retarget": {
+      "targetSettleMs": 220,
+      "stiffness": 0.2,
+      "damping": 0.56,
+      "precision": 0.01,
+      "frames": 13,
+      "settleMs": 216.67,
+      "overshoot": 0.02982,
+      "undershoot": 0.0,
+      "finalValue": 1.007698
+    },
+    "arc-wheel-fling-settle": {
+      "targetSettleMs": 280,
+      "stiffness": 0.12,
+      "damping": 0.45,
+      "precision": 0.01,
+      "frames": 17,
+      "settleMs": 283.33,
+      "overshoot": 0.03092,
+      "undershoot": 0.0,
+      "finalValue": 1.009785
+    },
+    "calendar-layout-settle": {
+      "targetSettleMs": 320,
+      "stiffness": 0.1,
+      "damping": 0.42,
+      "precision": 0.01,
+      "frames": 19,
+      "settleMs": 316.67,
+      "overshoot": 0.02795,
+      "undershoot": 0.0,
+      "finalValue": 1.009047
+    },
+    "main-hover-bounds": {
+      "targetSettleMs": 340,
+      "stiffness": 0.09,
+      "damping": 0.4,
+      "precision": 0.01,
+      "frames": 20,
+      "settleMs": 333.33,
+      "overshoot": 0.02856,
+      "undershoot": 0.0,
+      "finalValue": 1.009604
+    }
+  },
+  "baselineDefault": {
+    "frames": 23,
+    "settleMs": 383.33,
+    "overshoot": 0.0,
+    "undershoot": 0.0,
+    "finalValue": 0.991951
+  }
+}

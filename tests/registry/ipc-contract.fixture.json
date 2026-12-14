@@ -1,0 +1,209 @@
+{
+  "$comment": "Wire samples of the nine allowlisted commands. Read by src-tauri/src/app/tests.rs (IPC-001) and tests/registry/ipc-contract.test.ts (IPC-002), so Rust and TypeScript cannot drift apart. Error codes are contract; error messages are not.",
+  "errorCodes": [
+    "dispatch/invalid-request",
+    "dispatch/unknown-feature",
+    "dispatch/unknown-action",
+    "dispatch/feature-disabled",
+    "dispatch/safe-mode-blocked",
+    "dispatch/permission-required",
+    "dispatch/service-unavailable",
+    "settings/invalid-change",
+    "settings/unknown-feature",
+    "permission/unknown-feature",
+    "permission/unknown-kind",
+    "permission/not-declared",
+    "window/settings-unavailable",
+    "window/settings-show-failed",
+    "regions/stale-revision",
+    "regions/unsafe-revision",
+    "regions/revision-exhausted",
+    "regions/invalid-dpi-scale",
+    "regions/too-many",
+    "regions/invalid-id",
+    "regions/duplicate-id",
+    "regions/invalid-geometry",
+    "regions/stale-geometry",
+    "regions/stale-session",
+    "regions/stale-document",
+    "regions/invalid-document",
+    "regions/session-exhausted"
+  ],
+  "get_bootstrap_state": {
+    "request": { "documentToken": "3-0f8e2c1a3b4d4e5f8a9b0c1d2e3f4a5b" },
+    "tokenScript": {
+      "token": "3-0f8e2c1a3b4d4e5f8a9b0c1d2e3f4a5b",
+      "script": "(()=>{const w=window,k=\"__REVA_DOCUMENT_TOKEN__\";if(Object.prototype.hasOwnProperty.call(w,k)){const h=String(w[k]);return \"held:\"+h.slice(0,h.indexOf(\"-\"))}Object.defineProperty(w,k,{value:\"3-0f8e2c1a3b4d4e5f8a9b0c1d2e3f4a5b\",writable:false,configurable:false,enumerable:false});w.dispatchEvent(new Event(\"reva:document-token\"));return \"installed\"})()"
+    },
+    "staleDocumentCode": "regions/stale-document",
+    "invalidDocumentCode": "regions/invalid-document",
+    "sessionExhaustedCode": "regions/session-exhausted",
+    "response": {
+      "appVersion": "0.0.1",
+      "hostInstanceId": "1a2b-17c0ffee",
+      "webviewSession": 1,
+      "regionRevision": 7,
+      "constraintsRevision": 1,
+      "clientBoundsPhysical": { "x": -1510, "y": 0, "width": 1100, "height": 80 },
+      "workAreaPhysical": { "x": -1920, "y": 0, "width": 1920, "height": 1032 },
+      "nativeScaleFactor": 1.25,
+      "preferredWidthLogical": 880,
+      "geometryState": "available"
+    },
+    "unavailableResponse": {
+      "appVersion": "0.0.1",
+      "hostInstanceId": "1a2b-17c0ffee",
+      "webviewSession": 3,
+      "regionRevision": 7,
+      "constraintsRevision": 2,
+      "clientBoundsPhysical": null,
+      "workAreaPhysical": null,
+      "nativeScaleFactor": null,
+      "preferredWidthLogical": 880,
+      "geometryState": "unavailable"
+    }
+  },
+  "dispatch_feature": {
+    "cases": [
+      {
+        "request": { "featureId": 1, "action": "play", "payload": { "sessionId": "example" }, "requestId": "req-1" },
+        "code": "dispatch/service-unavailable"
+      },
+      {
+        "request": { "featureId": 1, "action": "open", "requestId": "req-2" },
+        "code": "dispatch/service-unavailable"
+      },
+      {
+        "request": { "featureId": 999, "action": "open", "requestId": "req-3" },
+        "code": "dispatch/unknown-feature"
+      },
+      {
+        "request": { "featureId": 1, "action": "delete-all", "requestId": "req-4" },
+        "code": "dispatch/unknown-action"
+      },
+      {
+        "request": { "featureId": 5, "action": "open", "requestId": "req-5" },
+        "code": "dispatch/feature-disabled"
+      },
+      {
+        "request": { "featureId": 32, "action": "open", "requestId": "req-6" },
+        "code": "dispatch/safe-mode-blocked"
+      },
+      {
+        "safeModeActive": false,
+        "request": { "featureId": 4, "action": "open", "requestId": "req-7" },
+        "code": "dispatch/permission-required"
+      },
+      {
+        "request": { "featureId": 1, "action": "play", "requestId": "" },
+        "code": "dispatch/invalid-request"
+      }
+    ]
+  },
+  "measure_interactive_geometry": {
+    "request": { "webviewSession": 1 },
+    "response": {
+      "hostInstanceId": "1a2b-17c0ffee",
+      "webviewSession": 1,
+      "geometryGeneration": "2",
+      "measurementAttempt": "3",
+      "geometryProof": "1-2-3-00000000000000000000000000000001",
+      "clientBoundsPhysical": { "x": -1510, "y": 0, "width": 1100, "height": 80 },
+      "workAreaPhysical": { "x": -1920, "y": 0, "width": 1920, "height": 1032 },
+      "nativeScaleFactor": 1.25,
+      "effective": null
+    },
+    "confirmedResponse": {
+      "hostInstanceId": "1a2b-17c0ffee",
+      "webviewSession": 1,
+      "geometryGeneration": "2",
+      "measurementAttempt": "4",
+      "geometryProof": "1-2-4-00000000000000000000000000000002",
+      "clientBoundsPhysical": { "x": -1510, "y": 0, "width": 1100, "height": 80 },
+      "workAreaPhysical": { "x": -1920, "y": 0, "width": 1920, "height": 1032 },
+      "nativeScaleFactor": 1.25,
+      "effective": { "revision": 8, "committedAttempt": "3", "empty": false, "passive": false }
+    }
+  },
+  "update_interactive_regions": {
+    "request": {
+      "webviewSession": 1,
+      "geometryProof": "1-2-3-00000000000000000000000000000001",
+      "revision": 8,
+      "dpiScale": 1.25,
+      "regions": [{ "id": "main-island", "x": 377, "y": 8, "w": 126, "h": 48, "margin": 4.8 }]
+    },
+    "response": null,
+    "staleCode": "regions/stale-revision",
+    "staleSessionCode": "regions/stale-session",
+    "maxSafeRevision": 9007199254740991,
+    "unsafeCode": "regions/unsafe-revision",
+    "exhaustedCode": "regions/revision-exhausted"
+  },
+  "get_settings_snapshot": {
+    "response": {
+      "settingsRevision": 0,
+      "enabledFeatureIds": [1, 2, 3, 4, 15, 29, 32, 68, 135, 168, 201, 223, 230, 235, 236],
+      "grantedPermissions": []
+    }
+  },
+  "update_setting": {
+    "request": { "change": { "kind": "feature-enabled", "featureId": 5, "enabled": true } },
+    "response": {
+      "settingsRevision": 1,
+      "enabledFeatureIds": [1, 2, 3, 4, 5, 15, 29, 32, 68, 135, 168, 201, 223, 230, 235, 236],
+      "grantedPermissions": []
+    },
+    "consent": {
+      "request": { "change": { "kind": "permission-consent", "permission": "camera", "granted": true } },
+      "response": {
+        "settingsRevision": 1,
+        "enabledFeatureIds": [1, 2, 3, 4, 15, 29, 32, 68, 135, 168, 201, 223, 230, 235, 236],
+        "grantedPermissions": ["camera"]
+      }
+    },
+    "errors": [
+      {
+        "request": { "change": { "kind": "feature-enabled", "featureId": 999, "enabled": true } },
+        "code": "settings/unknown-feature"
+      },
+      {
+        "request": { "change": { "kind": "feature-enabled", "featureId": 5, "enabled": "yes" } },
+        "code": "settings/invalid-change"
+      },
+      {
+        "request": { "change": { "kind": "feature-enabled", "featureId": 5, "enabled": true, "force": true } },
+        "code": "settings/invalid-change"
+      },
+      {
+        "request": { "change": { "kind": "theme", "value": "dark" } },
+        "code": "settings/invalid-change"
+      },
+      {
+        "request": { "change": { "kind": "permission-consent", "permission": "root_access", "granted": true } },
+        "code": "settings/invalid-change"
+      },
+      {
+        "request": { "change": { "kind": "permission-consent", "permission": "camera", "granted": true, "featureId": 158 } },
+        "code": "settings/invalid-change"
+      }
+    ]
+  },
+  "request_permission": {
+    "request": { "featureId": 4, "permission": "system_audio_or_audio_device" },
+    "response": { "featureId": 4, "permission": "system_audio_or_audio_device", "state": "pending" },
+    "errors": [
+      { "request": { "featureId": 999, "permission": "camera" }, "code": "permission/unknown-feature" },
+      { "request": { "featureId": 4, "permission": "root_access" }, "code": "permission/unknown-kind" },
+      { "request": { "featureId": 1, "permission": "camera" }, "code": "permission/not-declared" }
+    ]
+  },
+  "get_feature_status": {
+    "count": 240,
+    "first": { "id": 1, "availability": "v1_candidate", "implementationStatus": "planned", "evidence": [] }
+  },
+  "open_settings_window": {
+    "response": null,
+    "unavailableCode": "window/settings-unavailable"
+  }
+}

@@ -1,0 +1,56 @@
+html,
+body {
+  margin: 0;
+  overflow: hidden;
+  background: transparent;
+  user-select: none;
+}
+
+#stage > * {
+  position: absolute;
+  box-sizing: border-box;
+}
+
+/* the pointer target from the solver layout (visible rect + margin) */
+.hit {
+  outline: 1px dashed rgb(102 181 255 / 90%);
+  outline-offset: -1px;
+}
+
+.surface {
+  position: absolute;
+  box-sizing: border-box;
+  overflow: hidden;
+  border-radius: 18px;
+  background: rgb(14 15 19 / 90%);
+  color: #f5f7fa;
+  font: 11px/1.25 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.hit:hover > .surface {
+  background: rgb(70 74 86 / 95%);
+}
+
+/* drawn but not interactive: must stay click-through */
+.zone,
+.label {
+  pointer-events: none;
+}
+
+.zone {
+  outline: 1px dotted rgb(209 156 255 / 60%);
+}
+
+.label {
+  background: rgb(209 156 255 / 25%);
+  color: #f5f7fa;
+  font: 11px/20px 'Segoe UI', system-ui, sans-serif;
+  text-align: right;
+  overflow: hidden;
+  white-space: nowrap;
+}

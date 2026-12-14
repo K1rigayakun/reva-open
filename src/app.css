@@ -1,0 +1,50 @@
+:root {
+  --shape-capsule-radius: 28px;
+  --shape-tile-radius: 16px;
+  --shape-control-radius: 11px;
+  --spacing-capsule-compact-padding: 12px;
+  --spacing-pill-expanded-padding: 16px;
+  --spacing-grid-gap: 10px;
+  --spacing-section-gap: 14px;
+  --size-main-compact-height: 48px;
+  --size-expanded-shell-max-width: 560px;
+  --glass-base: rgba(14, 15, 19, 0.78);
+  --glass-backdrop-filter: blur(26px) saturate(180%);
+  --glass-inner-border: 1px solid rgba(255, 255, 255, 0.12);
+  --glass-top-lip: rgba(255, 255, 255, 0.22);
+  --glass-shadow: 0 10px 32px -4px rgba(0, 0, 0, 0.55);
+  --glass-tile-surface: rgba(255, 255, 255, 0.05);
+  --text-primary: #F5F7FA;
+  --text-secondary: #BEC4CF;
+  --accent-primary: #D19CFF;
+  --status-success: #47D18C;
+  --status-danger: #FF7A90;
+  --status-info: #66B5FF;
+  --type-family: 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+
+  font-family: var(--type-family);
+  font-size: 13px;
+  line-height: 1.35;
+  font-weight: 400;
+  color: var(--text-primary);
+  color-scheme: dark;
+  -webkit-font-smoothing: antialiased;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+}

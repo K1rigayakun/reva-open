@@ -1,0 +1,18 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "island",
+  "description": "Overlay window: allowlisted app commands except update_setting. No raw resize (D-031) and no emit; the POC harness configs add those in their own capability.",
+  "windows": ["island"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-get-bootstrap-state",
+    "allow-dispatch-feature",
+    "allow-measure-interactive-geometry",
+    "allow-update-interactive-regions",
+    "allow-get-settings-snapshot",
+    "allow-request-permission",
+    "allow-get-feature-status",
+    "allow-open-settings-window"
+  ]
+}

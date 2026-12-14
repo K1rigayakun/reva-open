@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://reva.local/schemas/feature-status.v1.schema.json",
+  "title": "Reva Feature Implementation Status v1",
+  "type": "object",
+  "required": [
+    "statusVersion",
+    "featureCount",
+    "features"
+  ],
+  "properties": {
+    "statusVersion": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "featureCount": {
+      "type": "integer",
+      "const": 240
+    },
+    "features": {
+      "type": "array",
+      "minItems": 240,
+      "maxItems": 240,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "implementationStatus",
+          "evidence"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 240
+          },
+          "implementationStatus": {
+            "enum": [
+              "planned",
+              "partial",
+              "experimental",
+              "implemented",
+              "blocked"
+            ]
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

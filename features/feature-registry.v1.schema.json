@@ -1,0 +1,245 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://reva.local/schemas/feature-registry.v1.schema.json",
+  "title": "Reva Feature Registry v1",
+  "type": "object",
+  "required": [
+    "registryVersion",
+    "project",
+    "platform",
+    "featureCount",
+    "defaultEnabledCount",
+    "retiredFeatures",
+    "features"
+  ],
+  "properties": {
+    "registryVersion": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "project": {
+      "const": "Reva"
+    },
+    "platform": {
+      "const": "Windows 11"
+    },
+    "featureCount": {
+      "type": "integer",
+      "const": 240
+    },
+    "defaultEnabledCount": {
+      "type": "integer",
+      "const": 15
+    },
+    "retiredFeatures": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 5,
+      "maxItems": 5
+    },
+    "features": {
+      "type": "array",
+      "minItems": 240,
+      "maxItems": 240,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "categoryId",
+          "category",
+          "iconKey",
+          "description",
+          "home",
+          "homePillId",
+          "surface",
+          "defaultEnabled",
+          "permissions",
+          "safeModePolicy",
+          "setupRequired",
+          "resourceClass",
+          "module",
+          "logic",
+          "sourceFlagS",
+          "availability",
+          "actions"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 240
+          },
+          "slug": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "categoryId": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 15
+          },
+          "category": {
+            "type": "string",
+            "minLength": 1
+          },
+          "iconKey": {
+            "type": "string",
+            "enum": [
+              "audio-waveform",
+              "calculator",
+              "calendar-days",
+              "camera",
+              "clipboard",
+              "clock",
+              "cloud-sun",
+              "code-2",
+              "files",
+              "gamepad-2",
+              "headphones",
+              "image",
+              "message-circle",
+              "mic",
+              "network",
+              "palette",
+              "phone-call",
+              "server",
+              "shield-check",
+              "sparkle",
+              "sparkles",
+              "volume-2",
+              "wallet",
+              "window"
+            ]
+          },
+          "description": {
+            "type": "string"
+          },
+          "home": {
+            "type": "string",
+            "minLength": 1
+          },
+          "homePillId": {
+            "enum": [
+              "main-island",
+              "calendar-dock",
+              "notifications-chat",
+              "file-shelf",
+              "ai-bar",
+              "dev-game-status",
+              "text-clipboard",
+              "phone-bridge",
+              "quick-notes",
+              "daily-utilities",
+              "generic-category",
+              "settings-only"
+            ]
+          },
+          "surface": {
+            "enum": [
+              "generic_tile",
+              "event_service_or_tool_tile",
+              "dedicated_pill_or_main_island",
+              "notification_or_chat_ui",
+              "file_shelf_or_file_tool",
+              "ai_bar_or_tool_tile",
+              "dev_status_or_tool_tile",
+              "background_service_with_alert_or_status",
+              "tool_tile",
+              "core_engine_or_policy"
+            ]
+          },
+          "defaultEnabled": {
+            "type": "boolean"
+          },
+          "permissions": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "enum": [
+                "local_files_or_storage",
+                "network",
+                "windows_system_control",
+                "local_model_runtime",
+                "windows_notification_access_or_app_integration",
+                "camera",
+                "microphone",
+                "screen_capture_or_display_sampling",
+                "system_audio_or_audio_device"
+              ]
+            }
+          },
+          "safeModePolicy": {
+            "enum": [
+              "allow_or_reduced",
+              "pause",
+              "hard_off",
+              "restricted"
+            ]
+          },
+          "setupRequired": {
+            "type": "boolean"
+          },
+          "resourceClass": {
+            "enum": [
+              "light",
+              "moderate",
+              "heavy"
+            ]
+          },
+          "module": {
+            "enum": [
+              "SystemHardwareService",
+              "AiCompanionService",
+              "FileOleService",
+              "WindowAndInputService",
+              "NetworkIntegrationService",
+              "CalendarProductivityService",
+              "ClipboardService",
+              "AudioMediaService",
+              "NotificationCommsService",
+              "PermissionPrivacyService",
+              "MotionEngine",
+              "PluginRuntimeService",
+              "UpdateBackupService"
+            ]
+          },
+          "logic": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sourceFlagS": {
+            "type": "boolean"
+          },
+          "availability": {
+            "enum": [
+              "v1_candidate",
+              "experimental",
+              "planned_v2"
+            ]
+          },
+          "actions": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]*$"
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

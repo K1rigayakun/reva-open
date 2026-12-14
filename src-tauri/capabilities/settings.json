@@ -1,0 +1,14 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "settings",
+  "description": "Settings window (declared by slice 1F): the only window that may change settings.",
+  "windows": ["settings"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-get-settings-snapshot",
+    "allow-update-setting",
+    "allow-request-permission",
+    "allow-get-feature-status"
+  ]
+}

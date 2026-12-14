@@ -1,0 +1,59 @@
+//! Reva overlay host: the validated feature registry, the IPC commands and the slice 1A
+//! click-through window.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod app;
+mod commands;
+mod domain;
+mod error;
+mod events;
+mod platform;
+mod policy;
+mod registry;
+mod services;
+
+use anyhow::Context as _;
+use platform::windows::poc;
+
+fn main() -> anyhow::Result<()> {
+    // Fail closed: a registry that breaks a locked invariant never reaches the dispatcher.
+    let registry = registry::Registry::load_embedded()
+        .context("the embedded feature registry failed validation")?;
+    let navigation: tauri::plugin::TauriPlugin<tauri::Wry> =
+        tauri::plugin::Builder::new("reva-nav")
+            .on_navigation(poc::on_navigation)
+            .build();
+    let app = tauri::Builder::default()
+        .manage(app::AppCore::new(registry))
+        // Before any window exists, so no island document start is missed (D-090).
+        .manage(poc::PocState::new())
+        .plugin(navigation)
+        .setup(|app| {
+            poc::setup(app)?;
+            services::start(app.handle()).context("failed to start the core services")?;
+            Ok(())
+        })
+        .on_window_event(poc::on_window_event)
+        .on_page_load(poc::on_page_load)
+        .invoke_handler(tauri::generate_handler![
+            commands::get_bootstrap_state,
+            commands::dispatch_feature,
+            commands::resize_interactive_geometry,
+            commands::measure_interactive_geometry,
+            commands::update_interactive_regions,
+            commands::get_settings_snapshot,
+            commands::update_setting,
+            commands::request_permission,
+            commands::get_feature_status,
+            commands::open_settings_window
+        ])
+        .build(tauri::generate_context!())
+        .context("failed to build the tauri application")?;
+    app.run(|handle, event| {
+        if matches!(event, tauri::RunEvent::Exit) {
+            services::shutdown(handle);
+            poc::shutdown(handle);
+        }
+    });
+    Ok(())
+}

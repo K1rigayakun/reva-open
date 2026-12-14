@@ -1,0 +1,21 @@
+{
+  "$comment": "Events of one fixed scenario, exactly as the frontend receives them. Produced by the Rust core in src-tauri/src/app/tests/policy.rs (core_001_event_payloads_match_the_shared_fixture) and read by tests/safe-mode/event-contract.test.ts, so Rust and TypeScript cannot drift apart. Scenario: first dispatch, consent for the engine, feature 158 enabled and consented, clear reports until inactive, a camera session starts, the trigger process is detected, clear reports until inactive, the detector goes quiet, camera consent is revoked.",
+  "events": [
+    {"name": "safe-mode:changed", "payload": {"eventVersion": 1, "sequence": 1, "mode": "active", "trigger": "detector-unavailable", "processName": null, "disabledFeatureIds": [4, 32, 68, 168, 223, 230, 235, 236]}},
+    {"name": "permission:status-changed", "payload": {"eventVersion": 1, "sequence": 2, "permission": "windows_system_control", "state": "granted", "activeFeatureIds": [], "sourceFeatureId": null}},
+    {"name": "safe-mode:changed", "payload": {"eventVersion": 1, "sequence": 3, "mode": "active", "trigger": "detector-unavailable", "processName": null, "disabledFeatureIds": [4, 32, 68, 158, 168, 223, 230, 235, 236]}},
+    {"name": "permission:status-changed", "payload": {"eventVersion": 1, "sequence": 4, "permission": "camera", "state": "granted", "activeFeatureIds": [], "sourceFeatureId": null}},
+    {"name": "permission:status-changed", "payload": {"eventVersion": 1, "sequence": 5, "permission": "local_model_runtime", "state": "granted", "activeFeatureIds": [], "sourceFeatureId": null}},
+    {"name": "safe-mode:changed", "payload": {"eventVersion": 1, "sequence": 6, "mode": "restoring", "trigger": "cleared", "processName": null, "disabledFeatureIds": [4, 32, 68, 158, 168, 223, 230, 235, 236]}},
+    {"name": "safe-mode:changed", "payload": {"eventVersion": 1, "sequence": 7, "mode": "inactive", "trigger": "cleared", "processName": null, "disabledFeatureIds": []}},
+    {"name": "permission:status-changed", "payload": {"eventVersion": 1, "sequence": 8, "permission": "camera", "state": "granted", "activeFeatureIds": [158], "sourceFeatureId": 158}},
+    {"name": "permission:status-changed", "payload": {"eventVersion": 1, "sequence": 9, "permission": "local_model_runtime", "state": "granted", "activeFeatureIds": [158], "sourceFeatureId": 158}},
+    {"name": "safe-mode:changed", "payload": {"eventVersion": 1, "sequence": 10, "mode": "active", "trigger": "process", "processName": "VALORANT-Win64-Shipping.exe", "disabledFeatureIds": [4, 32, 68, 158, 168, 223, 230, 235, 236]}},
+    {"name": "permission:status-changed", "payload": {"eventVersion": 1, "sequence": 11, "permission": "camera", "state": "granted", "activeFeatureIds": [], "sourceFeatureId": null}},
+    {"name": "permission:status-changed", "payload": {"eventVersion": 1, "sequence": 12, "permission": "local_model_runtime", "state": "granted", "activeFeatureIds": [], "sourceFeatureId": null}},
+    {"name": "safe-mode:changed", "payload": {"eventVersion": 1, "sequence": 13, "mode": "restoring", "trigger": "cleared", "processName": null, "disabledFeatureIds": [4, 32, 68, 158, 168, 223, 230, 235, 236]}},
+    {"name": "safe-mode:changed", "payload": {"eventVersion": 1, "sequence": 14, "mode": "inactive", "trigger": "cleared", "processName": null, "disabledFeatureIds": []}},
+    {"name": "safe-mode:changed", "payload": {"eventVersion": 1, "sequence": 15, "mode": "active", "trigger": "detection-stale", "processName": null, "disabledFeatureIds": [4, 32, 68, 158, 168, 223, 230, 235, 236]}},
+    {"name": "permission:status-changed", "payload": {"eventVersion": 1, "sequence": 16, "permission": "camera", "state": "pending", "activeFeatureIds": [], "sourceFeatureId": null}}
+  ]
+}
