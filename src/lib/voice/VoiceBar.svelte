@@ -14,6 +14,46 @@
     catch { notice = 'Asisten belum bisa dibuka.'; }
   }
   let shortcutHint = $state('Alt + R + V');
+  let folded = $state(false);
+  let hidden = $state(false);
+  let armed = $state(false);
+  let listening = $state(false);
+  let activeUntil = 0;
+  let overAt = performance.now();
+  let edgeAt = 0;
+  let reply = $state('');
+  let replyTimer: ReturnType<typeof setTimeout>;
+  type PointerState = { zone: 'edge' | 'near' | 'over' | 'far'; covered: boolean };
+  function expand() {
+    if (!folded) return;
+    folded = false;
+    host?.fold(false);
+    overAt = performance.now();
+  }
+  function proximity({zone, covered}: PointerState) {
+    const now = performance.now();
+    const avoidTabs = covered && localStorage.getItem('reva.avoidTabs') !== 'off';
+    hidden = avoidTabs || localStorage.getItem('reva.idle') === 'hide';
+    if (zone !== 'edge') edgeAt = 0;
+    else if (!edgeAt) edgeAt = now;
+    if (page !== 'home' || busy || listening || activeUntil > now) { expand(); return; }
+    if (folded) {
+      if ((!hidden && (zone === 'near' || zone === 'edge')) ||
+          (edgeAt && now - edgeAt > 250)) expand();
+      return;
+    }
+    if (zone !== 'far') overAt = now;
+    if (ready && now - overAt > (avoidTabs ? 450 : 1850)) {
+      folded = true;
+      host?.fold(true);
+    }
+  }
+  function indicate(message: string) {
+    shortcutHint = message;
+    listening = message.startsWith('Mendengarkan');
+    activeUntil = performance.now() + (listening ? 19000 : 4100);
+    expand();
+  }
   const desk = createMeeting();
   let model = $state.raw(desk.view());
   let rail: HTMLDivElement;
@@ -157,10 +197,22 @@
     window.addEventListener('mouseup', checkButtons, options);
     audio = createLocalAudio(browserAudio(), updateAudio, () => can() && (pointer === undefined || ownsCapture()));
     host = attachBar(rail, native, (value, message) => { ready = value; notice = message; }, suspend);
-    const status = native ? getCurrentWebviewWindow().listen<string>('voice:state', e => { shortcutHint = e.payload; }) : null;
+    const win = native ? getCurrentWebviewWindow() : null;
+    const subscriptions = win ? [
+      win.listen<string>('voice:state', e => { if (!destroyed) indicate(e.payload); }),
+      win.listen<boolean>('voice:armed', e => { armed = e.payload; }),
+      win.listen<PointerState>('voice:proximity', e => { if (!destroyed) proximity(e.payload); }),
+      win.listen<string>('voice:reply', e => {
+        if (destroyed) return;
+        reply = e.payload.length > 100 ? 'Transkrip di sisi kanan' : e.payload;
+        clearTimeout(replyTimer);
+        replyTimer = setTimeout(() => { reply = ''; }, 6300);
+      })
+    ] : [];
     const expiry = setInterval(() => { if (desk.expire()) { silence(); refresh(); if (page === 'preview') show('answer'); } }, 250);
     return () => {
-      if (status) void status.then(off => off());
+      clearTimeout(replyTimer);
+      for (const sub of subscriptions) void sub.then(off => off());
       destroyed = true; clearInterval(expiry); buttons.abort(); detach();
       desk.interrupt('Komponen dilepas.');
       void observeTeardown(audio, host);
@@ -168,7 +220,12 @@
   });
 </script>
 
-<div bind:this={rail} inert class="rail" data-region-id="main" data-testid="reva-scaffold-shell" data-mounted="true" data-host-mode={native ? 'tauri-webview2' : 'browser-dev'}>
+{#if native && folded}
+  <div class="compact" class:hidden aria-hidden="true">
+    <i class:armed></i> REVA
+  </div>
+{/if}
+<div bind:this={rail} inert class="rail" class:folded class:listening data-region-id="main" data-testid="reva-scaffold-shell" data-mounted="true" data-host-mode={native ? 'tauri-webview2' : 'browser-dev'}>
   <div class="surface">
   {#if ready}
     {@const state = model}
@@ -176,10 +233,16 @@
     {#if page === 'home'}
       <strong>REVA</strong>
       {#if native}
-        <span class="sub">ASISTEN</span>
-        <span class="grow" role="status" title={shortcutHint}>{shortcutHint}</span>
-        <button type="button" onclick={() => show('command')}>Simulasi rapat</button>
-        <button type="button" class="primary" onclick={openDesk}>Buka asisten</button>
+        {#if listening}
+          <span class="wave" aria-hidden="true">{#each [0,1,2,3,4,5,6] as bar (bar)}<i style:animation-delay={bar * -0.12 + 's'}></i>{/each}</span>
+          <span class="grow" role="status">Mendengarkan…</span>
+          <span class="sub">Esc · Batal</span>
+        {:else}
+          <span class="sub">{armed ? 'Hey Reva aktif' : 'ASISTEN'}</span>
+          <span class="grow" role="status" title={shortcutHint}>{reply || shortcutHint}</span>
+          <button type="button" onclick={() => show('command')}>Simulasi rapat</button>
+          <button type="button" class="primary" onclick={openDesk}>Buka asisten</button>
+        {/if}
       {:else}
       <span class="sub">SYS-1B-UI</span>
       <span class="grow">{native ? 'Island' : 'Browser'} · Siap</span>
@@ -306,6 +369,22 @@
 </div>
 
 <style>
+  .compact {position:fixed;pointer-events:none;top:1px;left:50%;translate:-50% 0;
+    border-radius:16px;display:flex;align-items:center;justify-content:center;gap:8px;
+    width:100px;height:24px;background:#102624;color:#e8fff6;
+    font:600 11px/1 system-ui;letter-spacing:1.4px;transition:transform .26s ease;animation:settle .28s ease-out}
+  .compact.hidden {transform:translateY(-22px)}
+  .compact i {background:#94b4b0;width:6px;height:6px;border-radius:50%}
+  .compact i.armed {background:#74f7bf}
+  .rail.folded {visibility:hidden}
+  .rail:not(.folded)[data-host-mode='tauri-webview2'] .surface {animation:stretch .29s cubic-bezier(.2,.85,.22,1)}
+  .rail.listening .surface {border-color:#6be4c0;background:#103a34}
+  .wave {display:flex;align-items:center;gap:3px;margin:0 9px}
+  .wave i {width:3px;height:17px;border-radius:4px;background:#86ffd3;animation:pulse .68s ease-in-out infinite alternate}
+  @keyframes pulse {from{transform:scaleY(.22)}to{transform:scaleY(1.1)}}
+  @keyframes stretch {from{clip-path:inset(0 42% round 20px)}to{clip-path:inset(0 round 20px)}}
+  @keyframes settle {from{opacity:.45;scale:1.25 1}}
+  @media(prefers-reduced-motion:reduce){.compact,.wave i,.rail:not(.folded)[data-host-mode='tauri-webview2'] .surface{animation:none;transition:none}}
   .rail { clip-path: inset(0); position: fixed; top: 8px; left: 8px; width: min(760px, 95vw); height: 32px; padding: 0; border: 0; border-radius: 0; overflow: visible; pointer-events: none; box-sizing: border-box; }
   .surface { width: 100%; height: 100%; display: flex; align-items: center; gap: 5px; padding: 2px 7px; box-sizing: border-box; overflow: hidden; color: var(--text-primary, #f4faf8); background: #162729; border: 1px solid #54716c; border-radius: 18px; font: 12px/1.25 system-ui, sans-serif; white-space: nowrap; }
   .surface > * { flex-shrink: 0; }

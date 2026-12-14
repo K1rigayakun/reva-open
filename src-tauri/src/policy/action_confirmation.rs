@@ -167,13 +167,6 @@ pub struct ConfirmationRequest {
     preview: Operation,
 }
 
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "read by the trusted host prompt, O-12 follow-up work"
-    )
-)]
 impl ConfirmationRequest {
     /// The request to approve.
     pub const fn id(&self) -> ConfirmationId {
@@ -199,12 +192,44 @@ impl ConfirmationRequest {
 /// Proof that a person answered the host's own confirmation prompt for one request.
 ///
 /// Trust boundary (D-095): any script in a Reva webview can invoke every IPC command its
-/// capability allows, so an IPC call is never evidence of a human decision. No production code
-/// path constructs this type yet; the trusted host prompt that will is an open item (O-12).
+/// capability allows, so an IPC call is never evidence of a human decision.
 #[derive(Debug)]
 pub struct UserApproval(());
 
 impl UserApproval {
+    /// Approve one immutable local note only through the native Windows prompt.
+    /// The `WebView` cannot supply the answer, ticket id or destination.
+    pub(crate) fn prompt_for_note(request: &ConfirmationRequest) -> Option<Self> {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            IDYES, MB_DEFBUTTON2, MB_ICONQUESTION, MB_TOPMOST, MB_YESNO, MessageBoxW,
+        };
+        use windows::core::{HSTRING, w};
+
+        let preview = request.preview();
+        if request.feature_id() != 236
+            || request.action() != "save"
+            || preview.kind() != "journal.append"
+            || preview.target() != "Catatan lokal REVA"
+        {
+            return None;
+        }
+        let body = HSTRING::from(format!(
+            "Simpan ke {} di akun Windows ini?\n\n{}\n\nHanya satu entri yang akan ditambahkan. Persetujuan berlaku 60 detik.",
+            preview.target(),
+            preview.effect()
+        ));
+        // SAFETY: The prompt is unowned. Both UTF-16 strings live through the synchronous call.
+        let choice = unsafe {
+            MessageBoxW(
+                None,
+                &body,
+                w!("REVA · Konfirmasi catatan"),
+                MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION | MB_TOPMOST,
+            )
+        };
+        (choice == IDYES).then_some(Self(()))
+    }
+
     /// Test stand-in for the trusted prompt.
     #[cfg(test)]
     pub(crate) const fn for_tests() -> Self {

@@ -9,7 +9,8 @@ use std::{
 };
 use tauri::{AppHandle, Emitter as _, Manager as _};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, VIRTUAL_KEY, VK_CONTROL, VK_LWIN, VK_MENU, VK_R, VK_RWIN, VK_SHIFT, VK_V,
+    GetAsyncKeyState, VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE, VK_LWIN, VK_MENU, VK_R, VK_RWIN,
+    VK_SHIFT, VK_V,
 };
 
 #[derive(Default)]
@@ -17,6 +18,8 @@ struct Control {
     enabled: AtomicBool,
     busy: AtomicBool,
     available: AtomicBool,
+    in_turn: AtomicBool,
+    manual_recording: AtomicBool,
     exiting: AtomicBool,
     capture: Jobs,
 }
@@ -26,9 +29,18 @@ fn down(key: VIRTUAL_KEY) -> bool {
     unsafe { GetAsyncKeyState(i32::from(key.0)) < 0 }
 }
 
-fn tell(app: &AppHandle, message: &str) {
+pub(super) fn tell(app: &AppHandle, message: &str) {
     let _ = app.emit_to("island", "voice:state", message);
     let _ = app.emit_to("settings", "voice:state", message);
+}
+
+pub(super) fn recording(app: &AppHandle, manual: bool, active: bool) {
+    let state = app.state::<Control>();
+    if manual {
+        state.manual_recording.store(active, SeqCst);
+    } else {
+        state.in_turn.store(active, SeqCst);
+    }
 }
 
 fn set_listening(app: &AppHandle, value: bool) {
@@ -37,6 +49,7 @@ fn set_listening(app: &AppHandle, value: bool) {
         .enabled
         .store(value && state.available.load(SeqCst), SeqCst);
     cancel(&state.capture);
+    let _ = app.emit_to("island", "voice:armed", state.enabled.load(SeqCst));
     let _ = app.emit_to("settings", "voice:wake", ());
 }
 
@@ -80,7 +93,7 @@ fn turn(app: &AppHandle, mode: Op, epoch: u64) -> Result<(), String> {
             people: 0,
             text,
         };
-        run(app, &request, &state.capture, epoch)
+        run(app, request, &state.capture, epoch)
     };
     let spoken = execute(mode, String::new())?;
     let Some(prompt) = spoken.text else {
@@ -96,11 +109,18 @@ fn turn(app: &AppHandle, mode: Op, epoch: u64) -> Result<(), String> {
     tell(app, "Sedang memproses…");
     let reply = execute(Op::Answer, prompt)?;
     let private = reply.message == "Tampilkan saja";
-    let answer = reply.text.ok_or(reply.message)?;
+    let Some(answer) = reply.text else {
+        tell(app, &reply.message);
+        return Ok(());
+    };
     let _ = app.emit_to("settings", "voice:answer", &answer);
     if private {
         tell(app, "Jawaban pribadi tersedia di panel.");
         return Ok(());
+    }
+    let _ = app.emit_to("island", "voice:reply", &answer);
+    if answer.chars().count() > 100 || answer.contains('\n') {
+        let _ = super::display::transcript(app, &answer);
     }
     tell(app, "Membacakan jawaban…");
     let result = execute(Op::Read, answer.chars().take(295).collect())?;
@@ -129,8 +149,26 @@ fn handle_error(app: &AppHandle, mode: Op, error: &str) {
 fn poll(app: &AppHandle) {
     let state = app.state::<Control>();
     let mut latched = true;
+    let mut escaping = true;
+    let mut observer = super::display::Observer::new();
     let mut retry = Instant::now();
     while !state.exiting.load(SeqCst) {
+        observer.sample(app);
+        let escape = down(VK_ESCAPE);
+        if escape && !escaping {
+            if let Some(panel) = app.get_webview_window("transcript") {
+                let _ = panel.hide();
+            }
+            if state.in_turn.load(SeqCst) {
+                cancel(&state.capture);
+                tell(app, "Dibatalkan.");
+            }
+            if state.manual_recording.load(SeqCst) {
+                cancel(&app.state::<Jobs>());
+                tell(app, "Dibatalkan.");
+            }
+        }
+        escaping = escape;
         let alt = down(VK_MENU);
         let pressed = alt && down(VK_R) && down(VK_V);
         let triggered = pressed
@@ -168,7 +206,7 @@ fn poll(app: &AppHandle) {
                     tell(app, "Membuka mikrofon…");
                 }
                 if listening && !triggered {
-                    tell(app, "Hey Reva · lokal");
+                    let _ = app.emit_to("island", "voice:armed", true);
                 }
                 state.busy.store(true, SeqCst);
                 let handle = app.clone();
@@ -179,6 +217,7 @@ fn poll(app: &AppHandle) {
                             handle_error(&handle, mode, &error);
                         }
                     }
+                    state.in_turn.store(false, SeqCst);
                     state.busy.store(false, SeqCst);
                 });
             }

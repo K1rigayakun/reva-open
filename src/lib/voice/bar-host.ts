@@ -60,6 +60,7 @@ export async function revokeBar(sync: Pick<LayoutSync, 'abort'>, primary: unknow
 export function attachBar(node: HTMLElement, native: boolean, publish: (ready: boolean, message: string) => void, interrupt: () => void) {
   let disposed = false;
   let paused = document.hidden;
+  let folded = false;
   let ready = false;
   let generation = 0;
   let applied = -1;
@@ -163,7 +164,7 @@ export function attachBar(node: HTMLElement, native: boolean, publish: (ready: b
     return closing;
   }
   async function refresh(retry = true) {
-    if (disposed || paused || document.hidden) return;
+    if (disposed || paused || folded || document.hidden) return;
     if (!listening) { await register(); return; }
     diagnostic('pending');
     const attempt = ++epoch;
@@ -319,6 +320,13 @@ export function attachBar(node: HTMLElement, native: boolean, publish: (ready: b
   }
   return {
     can,
+    fold(next: boolean) {
+      if (folded === next || disposed || !native) return;
+      folded = next;
+      // Retire the native hit rectangle as well as the visible rail.
+      if (next) void close(new Error('layout/idle'));
+      else void refresh();
+    },
     get shutdown() { return outcome; },
     dispose() { return teardown ??= shutdown(); },
   };

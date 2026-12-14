@@ -29,7 +29,18 @@ def reply(message, text=None):
     sys.stdout.write(json.dumps(dict(message=message, text=text), ensure_ascii=False))
 
 
+def local_journal(job):
+    import journal, pywintypes
+    try:
+        message, result = journal.run(job["op"], job["text"])
+    except (OSError, ValueError, journal.sqlite3.Error, pywintypes.error):
+        return reply("Catatan tidak dapat diproses. Periksa penyimpanan dan akun Windows.")
+    return reply(message, result)
+
+
 def run(job):
+    if job["op"] in ("savenote", "journal", "showjournal"):
+        return local_journal(job)
     from providers import answer, synthesize, UserError
     from speech import audio_file, transcribe, voice_reference
     import soundfile as sf
@@ -45,20 +56,26 @@ def run(job):
                                    parent=root, default=messagebox.NO):
             raise UserError("Dibatalkan.")
 
+    island = os.environ.get('REVA_ISLAND_V2') == '1'
     op, lang = job["op"], job["lang"]
     try:
         if op in ("shortcut", "wake", "standby"):
             from wake import capture
             sound = capture(root, op == "wake", op == "standby")
+            if island:
+                sys.stdout.buffer.write(b'!transcribing\n')
+                sys.stdout.buffer.flush()
             prompt = transcribe(sound, "command", lang, 0, True)
             return reply("Perintah suara", prompt)
         if op == "record":
             import sounddevice as sd
-            if not messagebox.askyesno("REVA · Mikrofon",
+            if not island and not messagebox.askyesno("REVA · Mikrofon",
                     "Rekam 6 detik mulai sekarang dan kirim audio ke Groq untuk ditranskrip?",
                     parent=root, default=messagebox.NO):
                 raise UserError("Dibatalkan.")
             banner = tk.Toplevel(root)
+            if island:
+                banner.withdraw()
             banner.title("REVA · Mikrofon")
             banner.attributes("-topmost", True)
             stage = tk.Label(banner, text="Merekam…", font=("Segoe UI", 14), padx=32, pady=15)
@@ -66,6 +83,9 @@ def run(job):
             banner.update()
             try:
                 with sd.RawInputStream(channels=1, samplerate=16000, dtype="int16") as stream:
+                    if island:
+                        sys.stdout.buffer.write(b'!listening\n')
+                        sys.stdout.buffer.flush()
                     buf = bytearray()
                     for step in range(60):
                         stage.config(text=f"Merekam · {6-step//10} dtk")
@@ -124,7 +144,8 @@ def run(job):
             return reply("Tampilkan saja" if display_only(job["text"], text) else "Jawaban REVA", text)
         route = {"gemini": "Gemini", "deepseek": "DeepSeek"}[op]
         text, provider = answer(route, job["text"], confirm)
-        return reply(provider + " · Draf untuk ditinjau.", text)
+        from providers import display_only
+        return reply("Tampilkan saja" if display_only(job["text"], text) else provider + " · Draf untuk ditinjau.", text)
     except UserError as exc:
         reply(str(exc))
     finally:

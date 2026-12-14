@@ -1037,10 +1037,6 @@ impl AppCore {
     /// # Errors
     /// The gate that refuses, [`ConfirmationError::StalePolicy`] for a token of an earlier
     /// epoch, or [`ConfirmationError::Full`].
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "first callers are the service slices")
-    )]
     pub fn request_confirmation(
         &self,
         action: &AuthorizedAction,
@@ -1069,10 +1065,6 @@ impl AppCore {
     /// # Errors
     /// [`ConfirmationError::Unknown`], [`ConfirmationError::StalePolicy`] or
     /// [`ConfirmationError::Expired`].
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the trusted host prompt is O-12 follow-up work")
-    )]
     pub fn approve_confirmation(
         &self,
         id: ConfirmationId,
@@ -1100,10 +1092,6 @@ impl AppCore {
     ///
     /// # Errors
     /// The first check that fails. The ticket is spent either way.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "first callers are the service slices")
-    )]
     pub(crate) fn consume_confirmation(
         &self,
         action: &AuthorizedAction,
@@ -1152,10 +1140,6 @@ impl AppCore {
     /// # Errors
     /// [`ConfirmationError::StalePolicy`] for a moved epoch, a stamp of another token, a due
     /// Safe Mode change, or shutdown; [`ConfirmationError::Denied`] for a gate that refuses.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "first callers are the service slices")
-    )]
     pub(crate) fn admit_confirmed(
         &self,
         action: &AuthorizedAction,

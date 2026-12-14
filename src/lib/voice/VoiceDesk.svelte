@@ -4,7 +4,7 @@
   import { invoke } from '@tauri-apps/api/core';
 
   type Settings = { enabledFeatureIds: number[]; grantedPermissions: string[] };
-  type Job = 'record' | 'meeting' | 'speak' | 'gemini' | 'deepseek';
+  type Job = 'record' | 'meeting' | 'speak' | 'gemini' | 'deepseek' | 'journal' | 'note';
   type Result = { message: string; text: string | null };
   const scopes = [
     ['network', 'Jaringan', 'Menghubungi penyedia yang kamu pilih.'],
@@ -29,6 +29,11 @@
   let output = $state('');
   let message = $state('Pilih izin dan fitur yang kamu butuhkan untuk sesi ini.');
   let bytes = $derived(new TextEncoder().encode(draft).length);
+  let compactMode = $state(localStorage.getItem('reva.idle') === 'hide' ? 'hide' : 'small');
+  let avoidTabs = $state(localStorage.getItem('reva.avoidTabs') !== 'off');
+  let journalText = $state('');
+  let journalResult = $state('');
+  let category = $state('Catatan');
 
   const permitted = (key: string) => settings.grantedPermissions.includes(key);
   const enabled = (id: number) => settings.enabledFeatureIds.includes(id);
@@ -100,13 +105,16 @@
   async function processInput(op: Job) {
     if (job || changing) return;
     job = op;
-    message = 'Periksa jendela konfirmasi REVA. Tunggu hingga hasil tersedia.';
+    message = op === 'record' ? 'Membuka mikrofon…' : 'Sedang memproses…';
     try {
       const request = { op, lang: language, people,
-        text: op === 'record' || op === 'meeting' ? '' : draft };
+        text: op === 'note' ? category + ': ' + journalText : op === 'journal' ? journalText :
+          op === 'record' || op === 'meeting' ? '' : draft };
       const result = await invoke<Result>('voice_action', { request });
       message = result.message;
-      if (result.text) output = result.text;
+      if (op === 'note' && result.message.endsWith('tersimpan di laptop.')) journalText = '';
+      if (op === 'journal' || result.message === 'Catatan lokal') journalResult = result.text ?? '';
+      else if (result.text) output = result.text;
     } catch (error) {
       message = typeof error === 'string' ? (errors[error] ?? error) : 'Layanan tidak tersedia.';
     } finally { job = null; }
@@ -120,19 +128,36 @@
 
 <main>
   <header>
-    <div class="logo" aria-hidden="true">{#each [8,16,23,13,7] as height}<i style:height={height + 'px'}></i>{/each}</div>
+    <div class="logo" aria-hidden="true">{#each [8,16,23,13,7] as height (height)}<i style:height={height + 'px'}></i>{/each}</div>
     <h1>REVA</h1><span class="tag">Asisten pribadi</span>
     <button class="last" onclick={() => configuring = !configuring} aria-expanded={configuring}>
       {configuring ? 'Kembali ke asisten' : 'Izin sesi'}
     </button>
   </header>
+  <details>
+    <summary>Tampilan Dynamic Island</summary>
+    <div class="controls">
+      <label>Saat diam
+        <select value={compactMode} onchange={e => {
+          compactMode = e.currentTarget.value; localStorage.setItem('reva.idle', compactMode);
+        }}>
+          <option value="small">Mengecil</option>
+          <option value="hide">Sembunyi ke atas</option>
+        </select>
+      </label>
+      <label class="row"><input type="checkbox" checked={avoidTabs} onchange={e => {
+        avoidTabs = e.currentTarget.checked; localStorage.setItem('reva.avoidTabs', avoidTabs ? 'on' : 'off');
+      }}/>Otomatis hindari baris tab</label>
+    </div>
+    <small>Arahkan kursor ke tengah tepi atas untuk membuka bilah. REVA memperkirakan posisi tab dari jenis dan letak jendela aktif.</small>
+  </details>
   {#if configuring}
     <h2>Izin sesi</h2>
     <p>Izin ini berlaku untuk fitur REVA lain yang memerlukannya, sampai aplikasi ditutup. Mencabut izin menghentikan fitur terkait.</p>
     <div class="permissions">
       <section>
         <h3>Akses perangkat</h3>
-        {#each scopes as [key,label,description]}
+        {#each scopes as [key,label,description] (key)}
           <label class="row">
             <input type="checkbox" disabled={changing} checked={permitted(key)}
               onchange={(e) => update({kind:'permission-consent',permission:key,granted:e.currentTarget.checked})} />
@@ -142,7 +167,7 @@
       </section>
       <section>
         <h3>Fitur</h3>
-        {#each features as [id,name]}
+        {#each features as [id,name] (id)}
           <label class="row">
             <input type="checkbox" disabled={changing} checked={enabled(id)}
               onchange={(e) => update({kind:'feature-enabled',featureId:id,enabled:e.currentTarget.checked})} />
@@ -171,14 +196,27 @@
         <option value="id">Indonesia</option><option value="en">Inggris</option></select></label>
       <label>Pembicara <select bind:value={people} disabled={!!job}>
         <option value={0}>Tanpa label</option>
-        {#each Array.from({length:12},(_,i)=>i+1) as number}
+        {#each Array.from({length:12},(_,i)=>i+1) as number (number)}
           <option value={number}>{number} orang</option>
         {/each}
       </select></label>
-      <button class="last" disabled={!!job || !ready(61)} onclick={() => processInput('record')}>Rekam 6 detik</button>
+      <button class="last" disabled={!!job || !ready(61)} onclick={() => processInput('record')}>Rekam 6 detik · Groq</button>
       <button class="primary" disabled={!!job || !ready(61)} onclick={() => processInput('meeting')}>Pilih rekaman</button>
     </section>
     <p>Groq mengubah suara menjadi teks. Komputer ini memperkirakan siapa yang bicara. Periksa label sebelum memakai hasilnya.</p>
+    <details open={!!journalResult}>
+      <summary>Catatan pribadi</summary>
+      <p>Disimpan di akun Windows ini. Gunakan #topik untuk menghubungkan entri. Pencarian juga menerima “keputusan hari ini” atau “kemarin”.</p>
+      <div class="controls">
+        <select aria-label="Jenis catatan" bind:value={category} disabled={!!job}>
+          <option>Catatan</option><option>Keputusan</option><option>Kegiatan</option>
+        </select>
+        <input class="note" aria-label="Isi atau pencarian catatan" placeholder="Tulis catatan atau cari topik" bind:value={journalText} maxlength="490" disabled={!!job} />
+        <button disabled={!!job} onclick={() => processInput('journal')}>{journalText.trim() ? 'Cari' : 'Lihat semua'}</button>
+        <button class="primary" disabled={!!job || !journalText.trim()} onclick={() => processInput('note')}>Simpan</button>
+      </div>
+      {#if journalResult}<pre>{journalResult}</pre><button onclick={() => journalResult = ''}>Tutup hasil</button>{/if}
+    </details>
     <section class="editor">
       <label for="draft">Pertanyaan atau naskah</label><small>{bytes.toLocaleString('id-ID')} byte</small>
       <textarea id="draft" bind:value={draft} rows="4" spellcheck="false" disabled={!!job}
@@ -231,6 +269,10 @@
   .permissions section,.editor {border:1px solid #dce5df;background:white;border-radius:18px;padding:19px}
   .row {display:flex;gap:9px;padding:11px 0;cursor:pointer;font-weight:600}
   input {width:17px;height:17px;accent-color:#116955}
+  details {margin:14px 0;padding:14px 16px;background:white;border:1px solid #dce5df;border-radius:16px}
+  summary {cursor:pointer;font-weight:600}
+  details[open] summary {margin-bottom:12px}
+  .note {flex:1;min-width:160px;border-radius:10px;padding:0 12px;border:1px solid #c7d8d2;height:38px;font:inherit;color:inherit}
   small {display:block;font-size:12px;font-weight:400}
   .editor label {font-size:15px;font-weight:600}
   .editor small {float:right}

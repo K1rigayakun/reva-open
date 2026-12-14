@@ -82,7 +82,11 @@ def capture(root, wake, standby=False):
                     if shortcut.is_set() or listener.feed(block):
                         # Never forward the wake phrase or the rolling input buffer.
                         break
-            banner.deiconify()
+            if os.environ.get('REVA_ISLAND_V2') == '1':
+                sys.stdout.buffer.write(b'!listening\n')
+                sys.stdout.buffer.flush()
+            else:
+                banner.deiconify()
             banner.update()
             start = time.monotonic()
             last = 0.0

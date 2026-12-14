@@ -31,6 +31,21 @@
         "focus": false,
         "focusable": false,
         "visible": true
+      },
+      {
+        "label": "transcript",
+        "title": "REVA · Transkrip",
+        "width": 370,
+        "height": 360,
+        "transparent": true,
+        "decorations": false,
+        "shadow": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "focus": false,
+        "focusable": false,
+        "visible": false
       }
     ]
   },

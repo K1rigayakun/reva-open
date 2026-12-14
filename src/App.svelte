@@ -2,6 +2,7 @@
   import { isTauri } from '@tauri-apps/api/core';
   import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
   import VoiceDesk from './lib/voice/VoiceDesk.svelte';
+  import Transcript from './lib/voice/Transcript.svelte';
   import VoiceBar from './lib/voice/VoiceBar.svelte';
 
   let mounted = $state(false);
@@ -36,7 +37,9 @@
   }
 </script>
 
-{#if mounted && !bridgeError && windowLabel === 'settings'}
+{#if mounted && !bridgeError && windowLabel === 'transcript'}
+  <Transcript />
+{:else if mounted && !bridgeError && windowLabel === 'settings'}
   <VoiceDesk />
 {:else if mounted && !bridgeError && (hostMode === 'browser-dev' || windowLabel === 'island')}
   <VoiceBar native={hostMode === 'tauri-webview2'} {pingCount} ping={handlePing} />
