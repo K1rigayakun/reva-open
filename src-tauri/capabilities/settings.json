@@ -9,6 +9,7 @@
     "allow-get-settings-snapshot",
     "allow-update-setting",
     "allow-request-permission",
-    "allow-get-feature-status"
+    "allow-get-feature-status",
+    "allow-voice-action"
   ]
 }

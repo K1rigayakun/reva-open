@@ -326,7 +326,7 @@ fn ipc_001_measure_is_island_only() -> anyhow::Result<()> {
                 .context("command")
         })
         .collect::<anyhow::Result<Vec<_>>>()?;
-    ensure!(names.iter().copied().collect::<BTreeSet<_>>().len() == 10);
+    ensure!(names.iter().copied().collect::<BTreeSet<_>>().len() == 11);
     ensure!(
         names
             == [
@@ -340,6 +340,7 @@ fn ipc_001_measure_is_island_only() -> anyhow::Result<()> {
                 "request_permission",
                 "get_feature_status",
                 "open_settings_window",
+                "voice_action",
             ]
     );
     grants(
@@ -365,6 +366,7 @@ fn ipc_001_measure_is_island_only() -> anyhow::Result<()> {
             "allow-get-settings-snapshot",
             "allow-update-setting",
             "allow-request-permission",
+            "allow-voice-action",
             "allow-get-feature-status",
         ],
     )?;

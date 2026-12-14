@@ -1,4 +1,4 @@
-//! Nine commands for REVA-R4-B02. Each needs an explicit capability grant.
+//! Desktop commands. Each needs an explicit capability grant.
 //!
 //! Commands are thin: they collect native inputs and call [`AppCore`], which holds the logic.
 
@@ -340,14 +340,28 @@ pub fn get_feature_status(core: State<'_, AppCore>) -> Vec<FeatureStatusView> {
 /// # Errors
 /// Returns `{ code, message }` with a `window/*` code.
 #[tauri::command]
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "tauri injects AppHandle by value"
-)]
-pub fn open_settings_window(app: AppHandle) -> Result<(), IpcError> {
-    let window = app
-        .get_webview_window(SETTINGS_LABEL)
-        .ok_or(WindowError::SettingsUnavailable)?;
+pub async fn open_settings_window(app: AppHandle) -> Result<(), IpcError> {
+    let window = if let Some(existing) = app.get_webview_window(SETTINGS_LABEL) {
+        existing
+    } else {
+        tauri::WebviewWindowBuilder::new(
+            &app,
+            SETTINGS_LABEL,
+            tauri::WebviewUrl::App("index.html".into()),
+        )
+        .title("REVA · Asisten")
+        .inner_size(910.0, 710.0)
+        .min_inner_size(620.0, 510.0)
+        .center()
+        .on_navigation(|url| {
+            matches!(url.scheme(), "http" | "https")
+                && url.host_str() == Some("tauri.localhost")
+                && matches!(url.path(), "/" | "/index.html")
+        })
+        .build()
+        .map_err(|_| WindowError::SettingsUnavailable)?
+    };
+    let _ = window.unminimize();
     window
         .show()
         .and_then(|()| window.set_focus())

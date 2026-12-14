@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="id">
+<meta charset="utf-8">
+<title>REVA simulasi bilah</title>
+<body style="margin:0">
+<script type="module">
+import { mount, unmount } from 'svelte';
+import VoiceBar from '../../src/lib/voice/VoiceBar.svelte';
+import { teardownReports, acknowledgeTeardown } from '../../src/lib/voice/bar-lifecycle';
+const demo = window.demo = { starts: 0, aborts: 0, stops: 0, answer: 'available', teardownReports, acknowledgeTeardown };
+class R {
+  get processLocally() { return this.local; }
+  set processLocally(value) { this.local = value; }
+  static available() { return demo.answer === 'wait' ? new Promise(done => demo.resolve = done) : Promise.resolve(demo.answer); }
+  start() {
+    if (!this.local || this.lang !== 'id-ID') throw new Error('local');
+    demo.starts++; demo.current = this;
+    const start = this.onstart, error = this.onerror;
+    demo.confirm = () => start?.();
+    demo.deny = () => error?.();
+    if (demo.activation === 'throw') throw Error('start');
+    if (demo.activation !== 'wait') demo.confirm();
+  }
+  abort() { demo.aborts++; if (demo.broken) throw Error('abort'); this.onend?.(); }
+  stop() { demo.stops++; if (demo.broken) throw Error('stop'); }
+}
+Object.defineProperty(window, 'SpeechRecognition', { value: R });
+Object.defineProperty(window, 'speechSynthesis', { value: undefined });
+const query = window.matchMedia.bind(window);
+window.matchMedia = value => {
+  const media = query(value);
+  const remove = media.removeEventListener.bind(media);
+  media.removeEventListener = (...args) => {
+    remove(...args);
+    if (demo.broken && String(value).includes('resolution:')) throw Error('remove');
+  };
+  return media;
+};
+demo.mount = () => {
+  document.body.replaceChildren();
+  const component = mount(VoiceBar, { target: document.body, props: { native: false, pingCount: 0, ping() {} } });
+  demo.close = () => unmount(component);
+};
+demo.end = text => {
+  demo.current.onresult?.({ results: [{ isFinal: true, 0: { transcript: text } }] });
+  demo.current.onend?.();
+};
+</script>
+</body>
+</html>

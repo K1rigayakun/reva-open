@@ -70,10 +70,6 @@ pub struct StopSignal(Arc<AtomicBool>);
 impl StopSignal {
     /// Status observation: whether policy has begun to stop the lease. Not an admission: a
     /// call that saw `false` here must still pass [`Self::admit`].
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "first callers are the slice 2-08 services")
-    )]
     pub fn is_set(&self) -> bool {
         observe(&*self.0)
     }
@@ -81,10 +77,6 @@ impl StopSignal {
     /// Authoritative admission of one call; `true` admits it. Call it only while holding the
     /// lock that the lease's cleanup takes before it releases the resource (the session lock):
     /// an admitted call then finishes before that cleanup starts, which undoes its change.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "first callers are the slice 2-08 services")
-    )]
     pub fn admit(&self) -> bool {
         admit(&*self.0)
     }
@@ -124,19 +116,11 @@ fn raise<F: Flag>(flag: &F) {
 }
 
 /// The admission read under the session lock: a read-modify-write that writes nothing new.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "first callers are the slice 2-08 services")
-)]
 fn admit<F: Flag>(flag: &F) -> bool {
     !flag.fetch_or(false, Ordering::Acquire)
 }
 
 /// A status read; the same operation as the admission, so it is ordered against the stop too.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "first callers are the slice 2-08 services")
-)]
 fn observe<F: Flag>(flag: &F) -> bool {
     flag.fetch_or(false, Ordering::Acquire)
 }

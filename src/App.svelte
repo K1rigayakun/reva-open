@@ -1,6 +1,8 @@
 <script lang="ts">
   import { isTauri } from '@tauri-apps/api/core';
   import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
+  import VoiceDesk from './lib/voice/VoiceDesk.svelte';
+  import VoiceBar from './lib/voice/VoiceBar.svelte';
 
   let mounted = $state(false);
   let hostMode = $state<'tauri-webview2' | 'browser-dev'>('browser-dev');
@@ -34,6 +36,11 @@
   }
 </script>
 
+{#if mounted && !bridgeError && windowLabel === 'settings'}
+  <VoiceDesk />
+{:else if mounted && !bridgeError && (hostMode === 'browser-dev' || windowLabel === 'island')}
+  <VoiceBar native={hostMode === 'tauri-webview2'} {pingCount} ping={handlePing} />
+{:else}
 <main class="scaffold-viewport" aria-label="Reva frontend scaffold">
   <section
     class="scaffold-shell"
@@ -98,6 +105,7 @@
     </button>
   </section>
 </main>
+{/if}
 
 <style>
   .scaffold-viewport {

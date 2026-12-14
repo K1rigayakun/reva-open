@@ -327,10 +327,6 @@ pub enum LeaseStartError {
     Startup(String),
 }
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "first callers are the service slices")
-)]
 impl LeasePermit<'_> {
     /// Starts under the lease protocol, outside locks. Cancellation during startup defers
     /// cleanup until this callback returns. On error, partial resources are cleaned too.
@@ -780,10 +776,6 @@ impl AppCore {
     ///
     /// # Errors
     /// Returns the gate that no longer passes; the capability must not start.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "first production callers are the service slices")
-    )]
     pub fn acquire(
         &self,
         action: &AuthorizedAction,
@@ -858,10 +850,6 @@ impl AppCore {
         self.finish(stopped);
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "first callers are the service slices")
-    )]
     fn start_lease(
         &self,
         id: LeaseId,
@@ -927,10 +915,6 @@ impl AppCore {
     /// stopped-and-unconfirmed is late or repeated and changes nothing. Dropping the
     /// callback the core lets go of here counts as cleanup, so the host waiter waits for it
     /// (D-075).
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "first production callers are the service slices")
-    )]
     pub fn release(&self, id: LeaseId, outcome: Cleanup) {
         let mut runtime = self.runtime();
         let now = self.now();
@@ -1279,14 +1263,11 @@ impl AppCore {
         }
     }
 
-    /// `dispatch_feature`: every gate, then the owning service.
-    ///
-    /// # Errors
-    /// Returns the first failed gate, or the service error.
-    pub fn dispatch(
+    /// Reuse the full dispatch gate for resources owned by a native service.
+    pub(crate) fn authorize_feature(
         &self,
         request: DispatchFeatureRequest,
-    ) -> Result<CommandResponse<Value>, DispatchError> {
+    ) -> Result<AuthorizedAction, DispatchError> {
         let mut runtime = self.runtime();
         let now = self.now();
         let mut stopped = Vec::new();
@@ -1295,7 +1276,15 @@ impl AppCore {
             .and_then(|action| self.lifecycle_ready(&runtime, &action).map(|()| action));
         drop(runtime);
         self.finish(stopped);
-        let action = authorized?;
+        authorized
+    }
+
+    /// Runs the registry and policy gates before dispatching to a service.
+    pub fn dispatch(
+        &self,
+        request: DispatchFeatureRequest,
+    ) -> Result<CommandResponse<Value>, DispatchError> {
+        let action = self.authorize_feature(request)?;
         let data = execute(&action)?;
         Ok(CommandResponse {
             request_id: action.into_request_id(),

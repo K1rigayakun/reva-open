@@ -233,10 +233,6 @@ fn runtime_gates(
 /// Returns the first gate that no longer passes. An action authorized outside Safe Mode is
 /// refused once Safe Mode is active, even for an `allow_or_reduced` feature: it was not
 /// authorized to run reduced.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "first production callers are the service slices")
-)]
 pub fn reauthorize(
     registry: &Registry,
     enabled: &BTreeSet<u16>,

@@ -1,7 +1,7 @@
 //! Declares the app command manifest so every command needs an explicit `allow-*` permission
 //! in `capabilities/`. Without it Tauri lets any local window call any registered command.
 
-/// Ten commands for the isolated REVA-R4-B02 candidate.
+/// Command grants are checked in the host policy tests.
 const COMMANDS: &[&str] = &[
     "get_bootstrap_state",
     "dispatch_feature",
@@ -13,6 +13,7 @@ const COMMANDS: &[&str] = &[
     "request_permission",
     "get_feature_status",
     "open_settings_window",
+    "voice_action",
 ];
 
 fn main() {

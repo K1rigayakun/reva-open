@@ -11,6 +11,7 @@ mod platform;
 mod policy;
 mod registry;
 mod services;
+mod voice;
 
 use anyhow::Context as _;
 use platform::windows::poc;
@@ -27,13 +28,17 @@ fn main() -> anyhow::Result<()> {
         .manage(app::AppCore::new(registry))
         // Before any window exists, so no island document start is missed (D-090).
         .manage(poc::PocState::new())
+        .manage(voice::Jobs::default())
         .plugin(navigation)
         .setup(|app| {
             poc::setup(app)?;
             services::start(app.handle()).context("failed to start the core services")?;
             Ok(())
         })
-        .on_window_event(poc::on_window_event)
+        .on_window_event(|window, event| {
+            poc::on_window_event(window, event);
+            voice::on_window_event(window, event);
+        })
         .on_page_load(poc::on_page_load)
         .invoke_handler(tauri::generate_handler![
             commands::get_bootstrap_state,
@@ -45,7 +50,8 @@ fn main() -> anyhow::Result<()> {
             commands::update_setting,
             commands::request_permission,
             commands::get_feature_status,
-            commands::open_settings_window
+            commands::open_settings_window,
+            voice::voice_action
         ])
         .build(tauri::generate_context!())
         .context("failed to build the tauri application")?;
