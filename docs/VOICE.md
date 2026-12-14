@@ -25,7 +25,11 @@ Create `routing.json` inside the local voice directory. Use your own authorized 
 }
 ```
 
-Use PowerShell 7 to run `tools/Kunci-REVA.ps1`. It saves individual keys to Windows Credential Manager. Groq handles audio recognition, Gemini answers voice commands, and Fish handles speech. Direct DeepSeek Flash is optional for typed requests. The two OpenRouter entries are separate credentials. The application never requires keys in the repository.
+Open **Asisten pribadi → Kunci API** inside REVA. Review the session permissions and choose **Izinkan dan buka pengelola**. After the Windows safety check, choose **Isi kunci** or **Ganti**, enter the new key in the masked Windows field, then confirm the provider. The field always starts empty. Cancelling either prompt leaves the stored key unchanged. Existing keys from the optional PowerShell tool use the same Windows Credential Manager entries.
+
+The settings page receives only provider names and storage status. There is no command to show or copy the saved key. **Tersimpan** confirms local storage only. Saving does not call the provider or check its quota. If you paste a key, it can remain on your clipboard. Only use a trusted Windows account and a trusted build. Keep keys out of chat, source files and screenshots.
+
+Groq handles audio recognition, Gemini answers voice commands, and Fish handles speech. Direct DeepSeek Flash is optional for typed requests. The two OpenRouter entries are separate credentials.
 
 ## Optional local models
 

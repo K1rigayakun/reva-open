@@ -95,10 +95,6 @@ pub enum PlatformError {
 
 /// Maps a binding error to [`PlatformError::Os`]. Only the function name and the code are
 /// kept: the system message can contain window titles or paths.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "first callers are the slice 2-08 services")
-)]
 fn os(api: &'static str) -> impl Fn(windows::core::Error) -> PlatformError {
     move |error| PlatformError::Os {
         api,

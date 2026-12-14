@@ -2,6 +2,7 @@
 //! click-through window.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod api_keys;
 mod app;
 mod commands;
 mod domain;
@@ -52,7 +53,8 @@ fn main() -> anyhow::Result<()> {
             commands::request_permission,
             commands::get_feature_status,
             commands::open_settings_window,
-            voice::voice_action
+            voice::voice_action,
+            api_keys::api_keys
         ])
         .build(tauri::generate_context!())
         .context("failed to build the tauri application")?;

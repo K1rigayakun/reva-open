@@ -87,6 +87,17 @@ pub struct Operation {
     sealed: Option<Vec<u8>>,
 }
 
+impl Drop for Operation {
+    fn drop(&mut self) {
+        if self.kind == "vault.store" {
+            if let Some(bytes) = &mut self.sealed {
+                bytes.fill(0);
+                std::hint::black_box(bytes);
+            }
+        }
+    }
+}
+
 impl fmt::Debug for Operation {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
@@ -103,13 +114,6 @@ fn valid_text(text: &str) -> bool {
     !text.trim().is_empty() && text.len() <= MAX_TEXT_LEN && !text.chars().any(char::is_control)
 }
 
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "read by the trusted host prompt, O-12 follow-up work"
-    )
-)]
 impl Operation {
     /// Builds an operation from canonical text the owning adapter produced.
     ///
@@ -197,6 +201,39 @@ impl ConfirmationRequest {
 pub struct UserApproval(());
 
 impl UserApproval {
+    pub(crate) fn prompt_for_key(
+        request: &ConfirmationRequest,
+        parent: windows::Win32::Foundation::HWND,
+        provider: &str,
+        key: &str,
+    ) -> Option<Self> {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            IDYES, MB_DEFBUTTON2, MB_ICONQUESTION, MB_YESNO, MessageBoxW,
+        };
+        use windows::core::{HSTRING, w};
+        let preview = request.preview();
+        if request.feature_id() != 121
+            || request.action() != "save"
+            || preview.kind() != "vault.store"
+            || preview.target() != format!("secret name={key}")
+        {
+            return None;
+        }
+        let body = HSTRING::from(format!(
+            "Simpan kunci {provider} untuk akun Windows ini?\n\nKunci lama untuk penyedia ini akan diganti jika ada. Tindakan ini tidak mengirim permintaan ke penyedia."
+        ));
+        // SAFETY: Both strings live until the synchronous confirmation returns.
+        let choice = unsafe {
+            MessageBoxW(
+                Some(parent),
+                &body,
+                w!("REVA · Konfirmasi kunci API"),
+                MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION,
+            )
+        };
+        (choice == IDYES).then_some(Self(()))
+    }
+
     /// Approve one immutable local note only through the native Windows prompt.
     /// The `WebView` cannot supply the answer, ticket id or destination.
     pub(crate) fn prompt_for_note(request: &ConfirmationRequest) -> Option<Self> {

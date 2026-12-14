@@ -12,11 +12,13 @@
 //!
 //! shortcut: the store encrypts with the user's Windows credentials; the PIN of feature 121
 //! is a gate in the service, not a key. Bind it cryptographically (for example as DPAPI
-//! entropy) when the vault service is built. Secret buffers are not scrubbed from memory.
+//! entropy) when the vault service is built. No guarantee covers all OS or process memory.
 #![cfg_attr(
     not(test),
     expect(dead_code, reason = "first callers are the slice 2-08 services")
 )]
+
+pub mod input;
 
 use std::fmt;
 use std::ptr;
@@ -83,6 +85,41 @@ fn missing(error: &windows::core::Error) -> bool {
     error.code() == ERROR_NOT_FOUND.to_hresult()
 }
 
+fn native_read<T>(
+    target: &str,
+    inspect: impl FnOnce(&[u8]) -> T,
+) -> Result<Option<T>, PlatformError> {
+    let target = wide(target);
+    let mut found: *mut CREDENTIALW = ptr::null_mut();
+    // SAFETY: `target` is NUL-terminated and alive; `found` is a valid out pointer.
+    match unsafe {
+        CredReadW(
+            PCWSTR(target.as_ptr()),
+            CRED_TYPE_GENERIC,
+            None,
+            &raw mut found,
+        )
+    } {
+        Ok(()) => {}
+        Err(error) if missing(&error) => return Ok(None),
+        Err(error) => return Err(os("CredReadW")(error)),
+    }
+    // SAFETY: on success `found` points to one credential the system keeps alive until
+    // `CredFree`; its blob pointer covers `CredentialBlobSize` bytes when not null.
+    let secret = unsafe {
+        let credential = &*found;
+        let size = usize::try_from(credential.CredentialBlobSize).unwrap_or(0);
+        if credential.CredentialBlob.is_null() || size == 0 {
+            inspect(&[])
+        } else {
+            inspect(std::slice::from_raw_parts(credential.CredentialBlob, size))
+        }
+    };
+    // SAFETY: `found` came from `CredReadW` and is not used after this call.
+    unsafe { CredFree(found.cast()) };
+    Ok(Some(secret))
+}
+
 impl SecretApi for NativeSecrets {
     fn write(&self, target: &str, secret: &[u8]) -> Result<(), PlatformError> {
         let mut target = wide(target);
@@ -102,35 +139,7 @@ impl SecretApi for NativeSecrets {
     }
 
     fn read(&self, target: &str) -> Result<Option<Vec<u8>>, PlatformError> {
-        let target = wide(target);
-        let mut found: *mut CREDENTIALW = ptr::null_mut();
-        // SAFETY: `target` is NUL-terminated and alive; `found` is a valid out pointer.
-        match unsafe {
-            CredReadW(
-                PCWSTR(target.as_ptr()),
-                CRED_TYPE_GENERIC,
-                None,
-                &raw mut found,
-            )
-        } {
-            Ok(()) => {}
-            Err(error) if missing(&error) => return Ok(None),
-            Err(error) => return Err(os("CredReadW")(error)),
-        }
-        // SAFETY: on success `found` points to one credential the system keeps alive until
-        // `CredFree`; its blob pointer covers `CredentialBlobSize` bytes when not null.
-        let secret = unsafe {
-            let credential = &*found;
-            let size = usize::try_from(credential.CredentialBlobSize).unwrap_or(0);
-            if credential.CredentialBlob.is_null() || size == 0 {
-                Vec::new()
-            } else {
-                std::slice::from_raw_parts(credential.CredentialBlob, size).to_vec()
-            }
-        };
-        // SAFETY: `found` came from `CredReadW` and is not used after this call.
-        unsafe { CredFree(found.cast()) };
-        Ok(Some(secret))
+        native_read(target, <[u8]>::to_vec)
     }
 
     fn delete(&self, target: &str) -> Result<(), PlatformError> {
@@ -232,7 +241,13 @@ impl<S: SecretApi, C: ClipboardApi> Vault<S, C> {
             return Err(PlatformError::Invalid("secret size"));
         }
         self.secrets.write(&target, secret)?;
-        if self.secrets.read(&target)?.as_deref() == Some(secret) {
+        let verified = self.secrets.read(&target)?.is_some_and(|mut stored| {
+            let matches = stored == secret;
+            stored.fill(0);
+            std::hint::black_box(&mut stored);
+            matches
+        });
+        if verified {
             return Ok(());
         }
         // Do not leave a value behind that is not the one the user gave.
@@ -258,6 +273,15 @@ impl<S: SecretApi, C: ClipboardApi> Vault<S, C> {
 
 impl<S: SecretApi + 'static, C: ClipboardApi + 'static> Adapter for Vault<S, C> {
     const CAPABILITY: Capability = Capability::SecretVault;
+}
+
+impl Session<Vault> {
+    /// Query presence without copying a credential value into a Rust vector.
+    pub fn is_stored(&self, name: &str) -> Result<bool, PlatformError> {
+        self.with(|_| {
+            Ok(native_read(&target_of(name)?, |bytes| !bytes.is_empty())?.unwrap_or(false))
+        })
+    }
 }
 
 impl<S: SecretApi + 'static, C: ClipboardApi + 'static> Session<Vault<S, C>> {

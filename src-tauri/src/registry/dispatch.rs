@@ -142,11 +142,6 @@ pub struct AuthorizedAction {
     epoch: u64,
 }
 
-// Read by the owning services from slice 2-01 on; until then only the tests look inside.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "first production readers are the 2-01 services")
-)]
 impl AuthorizedAction {
     /// Registry id of the target feature.
     pub const fn feature_id(&self) -> u16 {

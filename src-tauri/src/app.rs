@@ -438,10 +438,6 @@ impl AppCore {
 
     /// Registry row of an authorized action's feature. The platform adapter gate reads the
     /// feature's declared permissions and Safe Mode policy from it (F-06).
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "first production callers are the service slices")
-    )]
     pub fn feature_of(&self, action: &AuthorizedAction) -> Option<&FeatureDefinition> {
         self.registry.feature(action.feature_id())
     }

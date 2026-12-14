@@ -14,6 +14,7 @@ const COMMANDS: &[&str] = &[
     "get_feature_status",
     "open_settings_window",
     "voice_action",
+    "api_keys",
 ];
 
 fn main() {

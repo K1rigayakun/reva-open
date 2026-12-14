@@ -10,6 +10,7 @@
     "allow-update-setting",
     "allow-request-permission",
     "allow-get-feature-status",
-    "allow-voice-action"
+    "allow-voice-action",
+    "allow-api-keys"
   ]
 }

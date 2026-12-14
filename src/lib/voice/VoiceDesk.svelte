@@ -34,6 +34,75 @@
   let journalText = $state('');
   let journalResult = $state('');
   let category = $state('Catatan');
+  type KeyRow = [string, boolean];
+  let keyRows = $state<KeyRow[]>([]);
+  let keyPending = $state(false);
+  let keyMessage = $state('');
+  let keyOpen = $state(false);
+  let statusRetry: ReturnType<typeof setTimeout>;
+  let keysAllowed = $derived(settings.enabledFeatureIds.includes(121) &&
+    settings.grantedPermissions.includes('local_files_or_storage') &&
+    settings.grantedPermissions.includes('network') &&
+    settings.grantedPermissions.includes('windows_system_control'));
+
+  // Only provider labels and presence flags cross the webview boundary.
+  async function keys(provider?: string, retries = 6) {
+    clearTimeout(statusRetry);
+    if (changing || keyPending || job) return;
+    keyPending = true;
+    keyMessage = provider ? 'Gunakan kolom rahasia REVA.' : 'Memeriksa penyimpanan Windows…';
+    try {
+      const request = provider ? {kind:'enter', provider} : {kind:'status'};
+      const rows = await invoke<KeyRow[]>('api_keys', { request });
+      if (!keyOpen || !keysAllowed) return;
+      keyRows = rows;
+      keyMessage = provider ? 'Kunci ' + provider + ' disimpan dan diperiksa di Windows.' :
+        'Status penyimpanan lokal. Koneksi ke penyedia belum diuji.';
+    } catch (error) {
+      if (!keyOpen) return;
+      keyRows = [];
+      if (provider || error === 'dispatch/permission-required' || error === 'dispatch/feature-disabled') {
+        try {
+          settings = await invoke<Settings>('get_settings_snapshot');
+          if (provider && keyOpen && keysAllowed) {
+            const rows = await invoke<KeyRow[]>('api_keys', { request: {kind:'status'} });
+            if (keyOpen && keysAllowed) keyRows = rows;
+          }
+        }
+        catch { keyRows = []; }
+        if (!keyOpen) return;
+      }
+      if (!provider && error === 'dispatch/safe-mode-blocked' && retries > 0) {
+        keyMessage = 'Menunggu pemeriksaan Windows…';
+        statusRetry = setTimeout(() => {
+          if (keyOpen && keysAllowed) void keys(undefined, retries - 1);
+        }, 2000);
+      } else {
+        keyMessage = typeof error === 'string' ? (errors[error] ?? error) : 'Penyimpanan belum dapat diperiksa.';
+      }
+    } finally { keyPending = false; }
+  }
+
+  async function configureKeys(enable: boolean) {
+    if (changing || keyPending || job) return;
+    clearTimeout(statusRetry);
+    changing = true;
+    keyRows = [];
+    try {
+      if (enable) {
+        for (const permission of ['local_files_or_storage', 'network', 'windows_system_control']) {
+          if (!permitted(permission)) settings = await invoke<Settings>('update_setting',
+            { change: {kind:'permission-consent', permission, granted:true} });
+        }
+      }
+      settings = await invoke<Settings>('update_setting',
+        { change: {kind:'feature-enabled', featureId:121, enabled:enable} });
+      keyMessage = enable ? 'Tunggu pemeriksaan mode aman Windows, lalu periksa status.' :
+        'Pengelola ditutup. Kunci yang tersimpan tetap ada.';
+    } catch { keyMessage = 'Periksa pilihan akses di Izin sesi.'; }
+    finally { changing = false; }
+    if (enable && keysAllowed) await keys();
+  }
 
   const permitted = (key: string) => settings.grantedPermissions.includes(key);
   const enabled = (id: number) => settings.enabledFeatureIds.includes(id);
@@ -90,7 +159,7 @@
         message = 'Siap membantu.';
       }
     }).catch(() => { message = 'Pengaturan tidak dapat dibaca.'; });
-    return () => { clearTimeout(timer); for (const item of listeners) void item.then(off => off()); };
+    return () => { clearTimeout(timer); clearTimeout(statusRetry); for (const item of listeners) void item.then(off => off()); };
   });
 
   async function update(change: object) {
@@ -130,10 +199,48 @@
   <header>
     <div class="logo" aria-hidden="true">{#each [8,16,23,13,7] as height (height)}<i style:height={height + 'px'}></i>{/each}</div>
     <h1>REVA</h1><span class="tag">Asisten pribadi</span>
-    <button class="last" onclick={() => configuring = !configuring} aria-expanded={configuring}>
+    <button class="last" aria-expanded={keyOpen} aria-controls="api-keys" onclick={() => keyOpen = !keyOpen}>Kunci API</button>
+    <button onclick={() => configuring = !configuring} aria-expanded={configuring}>
       {configuring ? 'Kembali ke asisten' : 'Izin sesi'}
     </button>
   </header>
+  <details id="api-keys" bind:open={keyOpen} ontoggle={event => {
+    if (!event.currentTarget.open) { clearTimeout(statusRetry); keyRows = []; keyMessage = ''; }
+    else if (keysAllowed) void keys();
+  }}>
+    <summary>Kunci API · Perangkat ini</summary>
+    <p>Kunci yang sudah disimpan di akun Windows ini tetap bisa dipakai. REVA tidak menampilkan atau menyalin kembali kunci. Tempel kunci hanya di kolom rahasia, jangan di percakapan.</p>
+    {#if !keysAllowed}
+      <p>Pengelola perlu izin penyimpanan lokal, jaringan dan kontrol Windows. Izin berlaku untuk fitur terkait selama sesi. Menyimpan kunci tidak menghubungi penyedia.</p>
+      <button class="primary" disabled={changing || keyPending || !!job} onclick={() => configureKeys(true)}>Izinkan dan buka pengelola</button>
+    {:else}
+      <div class="key-list">
+        {#each keyRows as [provider, present] (provider)}
+          <div>
+            <strong>{provider}</strong>
+            <small class:stored={present}>{present ? 'Tersimpan' : 'Belum diisi'}</small>
+            <button aria-label={(present ? 'Ganti kunci ' : 'Isi kunci ') + provider}
+              disabled={keyPending || changing || !!job} onclick={() => keys(provider)}>
+              {present ? 'Ganti' : 'Isi kunci'}
+            </button>
+          </div>
+        {/each}
+      </div>
+      <div class="controls">
+        <button disabled={keyPending || changing || !!job} onclick={() => keys()}>Periksa status</button>
+        <button disabled={keyPending || changing || !!job} onclick={() => configureKeys(false)}>Nonaktifkan pengelola</button>
+      </div>
+    {/if}
+    {#if permitted('local_files_or_storage')}
+      <button disabled={changing || keyPending || !!job} onclick={async () => {
+        clearTimeout(statusRetry);
+        await update({kind:'permission-consent', permission:'local_files_or_storage', granted:false});
+        keyRows = [];
+        keyMessage = permitted('local_files_or_storage') ? 'Izin belum dapat dicabut.' : 'Izin dicabut. Kunci tetap tersimpan.';
+      }}>Cabut izin penyimpanan lokal</button>
+    {/if}
+    {#if keyMessage}<p role="status">{keyMessage}</p>{/if}
+  </details>
   <details>
     <summary>Tampilan Dynamic Island</summary>
     <div class="controls">
@@ -271,6 +378,10 @@
   input {width:17px;height:17px;accent-color:#116955}
   details {margin:14px 0;padding:14px 16px;background:white;border:1px solid #dce5df;border-radius:16px}
   summary {cursor:pointer;font-weight:600}
+  .key-list {display:grid;grid-template-columns:repeat(auto-fit,minmax(225px,1fr));gap:9px;margin-bottom:14px}
+  .key-list div {display:grid;grid-template-columns:1fr auto;gap:3px 8px;align-items:center;padding:12px;background:#f3f7f5;border-radius:12px}
+  .key-list button {grid-column:2;grid-row:1/3;padding:6px 10px}
+  .key-list .stored {color:#0a6852;font-weight:600}
   details[open] summary {margin-bottom:12px}
   .note {flex:1;min-width:160px;border-radius:10px;padding:0 12px;border:1px solid #c7d8d2;height:38px;font:inherit;color:inherit}
   small {display:block;font-size:12px;font-weight:400}
