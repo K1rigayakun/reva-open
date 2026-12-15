@@ -164,7 +164,14 @@ fn exchange(
             }
             b"!playing\n" if matches!(request.op, Op::Read) => {
                 shortcut::present(app, &request.text);
-                let _ = app.emit_to("island", "voice:playing", true);
+                // Serialize the start event with cancellation. A late audio marker
+                // must not reactivate the animation after the microphone took over.
+                let playback = lock(task);
+                if playback.stopped {
+                    return Err("Dihentikan.");
+                }
+                shortcut::playing(app, true);
+                drop(playback);
                 continue;
             }
             b"!listening\n" => "Mendengarkan…",
@@ -370,7 +377,9 @@ pub async fn voice_action(window: WebviewWindow, request: Request) -> Result<Rep
         if window.get_webview_window("settings").is_none() {
             return Err("Panel ditutup.".into());
         }
-        let show = matches!(request.op, Op::Gemini | Op::Deepseek | Op::Assistant);
+        let show = matches!(request.op, Op::Gemini | Op::Deepseek)
+            || matches!(request.op, Op::Assistant)
+                && !crate::island_tools::reader::summary_request(&request.text);
         let result = run(window.app_handle(), request, &window.state::<Jobs>(), epoch);
         if show {
             if let Ok(Reply {

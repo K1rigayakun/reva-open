@@ -1,5 +1,6 @@
 <script lang="ts">
   import IslandIcon from './IslandIcon.svelte';
+  import { transcriptDelay, transcriptDelayKey, transcriptDelays } from './Transcript.svelte';
   import { onMount } from 'svelte';
   import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
   import { invoke } from '@tauri-apps/api/core';
@@ -68,6 +69,17 @@
   let compactMode = $state(localStorage.getItem('reva.idle') === 'hide' ? 'hide' : 'small');
   let screenCount=$state(0), monitor=$state(Number(localStorage.getItem('reva.monitor')||0));
   let avoidTabs = $state(localStorage.getItem('reva.avoidTabs') !== 'off');
+  let transcriptSeconds = $state(transcriptDelay());
+  function saveTranscriptDelay(field: HTMLSelectElement) {
+    try {
+      localStorage.setItem(transcriptDelayKey, field.value);
+      transcriptSeconds = transcriptDelay();
+      message = '';
+    } catch {
+      field.value = String(transcriptSeconds);
+      message = 'Pengaturan transkrip belum tersimpan. Coba lagi.';
+    }
+  }
   type KeyRow = [string, boolean];
   let keyRows = $state<KeyRow[]>([]);
   let keyPending = $state(false);
@@ -178,6 +190,10 @@
 
   onMount(() => {
     if(startInVoice) tab='speech';
+    function onPreference(event: StorageEvent) {
+      if (event.key === transcriptDelayKey || event.key === null) transcriptSeconds = transcriptDelay();
+    }
+    window.addEventListener('storage', onPreference);
     void wake('status');
     const current = getCurrentWebviewWindow();
     const listeners = [
@@ -189,7 +205,11 @@
       if(!enabled(61)&&localStorage.getItem('reva.wake')==='off')void wake('disable');
 
     }).catch(() => { message = 'Pengaturan tidak dapat dibaca.'; });
-    return () => { clearTimeout(statusRetry); for (const item of listeners) void item.then(off => off()); };
+    return () => {
+      clearTimeout(statusRetry);
+      window.removeEventListener('storage', onPreference);
+      for (const item of listeners) void item.then(off => off());
+    };
   });
 
   async function update(change: object) {
@@ -299,6 +319,23 @@
           <option value={id}>Layar {id}</option>
         {/each}
       </select>
+    </div>
+
+    <div class="setting transcript">
+      <label for="transcript-delay">Transkrip jawaban</label>
+      <select id="transcript-delay" value={transcriptSeconds} aria-describedby="transcript-help"
+        onchange={event => saveTranscriptDelay(event.currentTarget)}>
+        {#each transcriptDelays as [seconds, label] (seconds)}
+          <option value={seconds}>{label}</option>
+        {/each}
+      </select>
+      <small id="transcript-help">
+        {#if transcriptSeconds}
+          Hitungan dimulai lagi setelah REVA selesai bicara atau kamu selesai membaca, menggulir, dan memilih teks.
+        {:else}
+          Transkrip tetap terbuka sampai kamu menutupnya atau jawaban baru menggantikannya.
+        {/if}
+      </small>
     </div>
 
   {:else if tab==='routine'}
@@ -433,6 +470,9 @@
   .permissions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0}
   .permissions section,.speech{background:#ffffff08;border:1px solid #ffffff17;padding:15px;border-radius:17px}
   .setting{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 2px;border-bottom:1px solid #ffffff19}
+  .transcript{flex-wrap:wrap;row-gap:6px}
+  .transcript small{flex-basis:100%}
+  .transcript select:focus-visible{outline:2px solid var(--reva-accent,#d7b7ff);outline-offset:3px}
   .speech .setting{border:0;padding:1px 0 6px}
   .speech small{margin-top:4px}
   .speech p{margin:7px 0}

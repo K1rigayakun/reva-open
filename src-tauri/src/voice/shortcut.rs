@@ -51,11 +51,17 @@ pub(super) fn armed(app: &AppHandle, ready: bool) {
     }
 }
 
+pub(super) fn playing(app: &AppHandle, active: bool) {
+    for label in ["island", "transcript"] {
+        let _ = app.emit_to(label, "voice:playing", active);
+    }
+}
+
 fn stop_speech(app: &AppHandle) {
     let state = app.state::<Control>();
     cancel(&state.playback);
     if state.narrating.swap(false, SeqCst) {
-        let _ = app.emit_to("island", "voice:playing", false);
+        playing(app, false);
     }
 }
 
@@ -159,7 +165,7 @@ fn narrate(app: &AppHandle, answer: String, turn_epoch: u64) {
                 "Suara tidak tersedia. Jawaban ditampilkan sebagai teks.",
             );
         }
-        let _ = handle.emit_to("island", "voice:playing", false);
+        playing(&handle, false);
     });
 }
 
@@ -193,6 +199,7 @@ fn turn(app: &AppHandle, mode: Op, epoch: u64) -> Result<(), String> {
         tell(app, "Membuka hasil…");
         return Ok(());
     }
+    let summary = crate::island_tools::reader::summary_request(&prompt);
     let reply = execute(Op::Answer, prompt)?;
     let private = reply.message == "Tampilkan saja";
     let Some(answer) = reply.text else {
@@ -210,7 +217,14 @@ fn turn(app: &AppHandle, mode: Op, epoch: u64) -> Result<(), String> {
         tell(app, "Jawaban ditampilkan tanpa suara.");
         return Ok(());
     }
-    narrate(app, answer, epoch);
+    if summary
+        && state.capture.1.load(SeqCst) == epoch
+        && crate::island_tools::reader::show_answer(app, &answer)
+    {
+        narrate(app, "Ini ringkasan yang kamu minta.".into(), epoch);
+    } else {
+        narrate(app, answer, epoch);
+    }
     Ok(())
 }
 
@@ -252,11 +266,10 @@ fn handle_error(app: &AppHandle, mode: Op, error: &str) {
 }
 
 #[tauri::command]
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "Tauri injects an owned WebviewWindow"
-)]
-pub fn island_microphone(window: tauri::WebviewWindow, cancel: bool) -> Result<(), &'static str> {
+pub async fn island_microphone(
+    window: tauri::WebviewWindow,
+    cancel: bool,
+) -> Result<(), &'static str> {
     if window.label() != "island" {
         return Err("Akses ditolak.");
     }

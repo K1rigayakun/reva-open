@@ -1,5 +1,7 @@
 //! Narrow desktop surface commands. Webviews never submit filesystem paths.
 mod find;
+pub mod reader;
+mod tint;
 use crate::{
     app::AppCore, commands::Surface, error::ErrorCode as _, policy::leases::Cleanup,
     registry::DispatchFeatureRequest,
@@ -382,72 +384,24 @@ fn execute_script(
 }
 #[tauri::command]
 pub async fn island_tool(window: WebviewWindow, request: Value) -> Result<Value, String> {
+    if request.get("op").and_then(Value::as_str) == Some("show-result") {
+        if window.label() != "settings" || !window.is_visible().unwrap_or(false) {
+            return Err(CLOSED.into());
+        }
+        return reader::open(&window, request);
+    }
     tauri::async_runtime::spawn_blocking(move || run(&window, &request))
         .await
         .map_err(|_| FAIL.to_owned())?
 }
 #[tauri::command]
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "Tauri injects an owned WebviewWindow"
-)]
-pub fn island_tint(window: WebviewWindow) -> Result<[u8; 3], String> {
-    use windows::Win32::Graphics::Gdi::{GetDC, GetPixel, ReleaseDC};
-    if window.label() != "island" || !window.is_visible().unwrap_or(false) {
-        return Err(CLOSED.into());
-    }
-    let core = window.state::<AppCore>();
-    let auth = access(&core, 219, "calculate")?;
-    let origin = window.inner_position().map_err(|_| FAIL)?;
-    let size = window.inner_size().map_err(|_| FAIL)?;
-    let mid = origin.x.saturating_add_unsigned(size.width / 2);
-    let y = origin.y.saturating_add_unsigned(size.height / 10);
-    let offset = i32::try_from(size.width / 4).map_err(|_| FAIL)?;
-    let permit = core
-        .acquire(&auth, || Cleanup::Confirmed)
-        .map_err(|e| e.code())?;
-    let signal = permit.stop_signal();
-    let mut totals = [0u32; 3];
-    let mut count = 0;
-    let lease = permit
-        .start(|| {
-            if !signal.admit() {
-                return Err(CLOSED.to_owned());
-            }
-            // SAFETY: Borrow a screen DC on this thread and release it on the same
-            // thread. No bitmap is allocated. Only a darkened aggregate leaves Rust.
-            unsafe {
-                let dc = GetDC(None);
-                if dc.is_invalid() {
-                    return Err(FAIL.to_owned());
-                }
-                for dx in [-offset, offset] {
-                    for dy in [-8, 8] {
-                        if signal.is_set() {
-                            break;
-                        }
-                        let color = GetPixel(dc, mid.saturating_add(dx), y.saturating_add(dy)).0;
-                        if color != u32::MAX {
-                            for (a, c) in totals.iter_mut().zip(color.to_le_bytes()) {
-                                *a += u32::from(c);
-                            }
-                            count += 1;
-                        }
-                    }
-                }
-                let _ = ReleaseDC(None, dc);
-            }
-            Ok(())
-        })
-        .map_err(|_| FAIL)?;
-    let allowed = !signal.is_set() && count > 0;
-    core.release(lease, Cleanup::Confirmed);
-    if !allowed {
-        return Err(CLOSED.into());
-    }
-    // Preserve the sampled hue. Limit peak brightness for the white controls.
-    let peak = totals.iter().copied().max().unwrap_or(0).max(110 * count);
-    Ok(totals.map(|n| u8::try_from(14 + n * 106 / peak).unwrap_or(32)))
+pub async fn island_tint(
+    window: WebviewWindow,
+    layout: Option<String>,
+) -> Result<Vec<[u8; 3]>, String> {
+    tauri::async_runtime::spawn_blocking(move || tint::sample(&window, layout.as_deref()))
+        .await
+        .map_err(|_| FAIL.to_owned())?
 }
 
 #[tauri::command]

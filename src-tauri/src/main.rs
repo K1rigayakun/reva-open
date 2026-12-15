@@ -77,6 +77,7 @@ fn main() -> anyhow::Result<()> {
             commands::open_settings_window,
             voice::voice_action,
             island_tools::island_tool,
+            island_tools::reader::read_result,
             island_tools::island_days,
             island_tools::island_tint,
             voice::shortcut::island_microphone,

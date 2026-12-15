@@ -15,6 +15,7 @@ const COMMANDS: &[&str] = &[
     "open_settings_window",
     "voice_action",
     "island_tool",
+    "read_result",
     "island_days",
     "island_tint",
     "island_microphone",

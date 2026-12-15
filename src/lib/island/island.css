@@ -4,7 +4,13 @@
 @scope (#island) {
 #scene{position:absolute;top:0;left:50%;width:1120px;height:622px;transform-origin:top center;user-select:none}
 #pieces .glass{z-index:2} #scene{--ink:#161924;--tone:#282a36de;--focus:var(--reva-accent,#ddb6ff);--tile:#ffffff10}
-#scene[data-look=fixed]{--ink:#17181d;--tone:#17181d}#scene[data-look=adaptive]{--ink:#485364;--tone:#536579}body.warm #scene[data-look=adaptive]{--ink:#582d23;--tone:#7b3f35}
+#scene[data-look=fixed]{--ink:#17181d;--tone:#17181d}
+#scene[data-look=adaptive]{--ink:var(--reva-base,#484848);--tone:var(--ink)}
+#scene[data-look=adaptive] :is(.gear,.iconchip,.pane,.gear .orb){
+ --ink:var(--reva-base,#484848);--tone:color-mix(in srgb,var(--ink),white 9%);
+ --focus:color-mix(in srgb,var(--ink),white 72%);
+ background:linear-gradient(155deg,var(--tone),var(--ink) 58%,color-mix(in srgb,var(--ink),black 15%))
+}
 button{font:inherit;border:none;color:inherit;cursor:pointer;background:none;padding:0;transition:filter .15s}
 button:focus-visible{outline-offset:3px;outline:3px solid var(--focus)}
 button:hover{filter:brightness(1.18)}button:active{scale:.984}
@@ -29,7 +35,7 @@ h2,p,small,h3{margin:0}h2{font-size:18px;letter-spacing:-.32px;font-weight:580;l
 
 :root{color-scheme:light}
 
-[data-look=glass] .glass{background:var(--reva-glass),#23232824;border:1px solid #ffffff9c;box-shadow:var(--reva-bevel),0 5px 12px -4px #14141a38}
+[data-look=glass] .glass{background:var(--reva-glass),#2323231c;border:1px solid #ffffff9c;box-shadow:var(--reva-bevel),0 5px 12px -4px #14141438}
 .glass{font-family:'Segoe UI Variable','Segoe UI',sans-serif;letter-spacing:-.1px;gap:12px}
 .main{white-space:nowrap}.main .act{font-weight:490;font-size:16px;color:#fafaff}
 .main .brand{letter-spacing:.6px;font-weight:600}.main time{font-variant-numeric:tabular-nums}
@@ -130,16 +136,29 @@ h2,p,small,h3{margin:0}h2{font-size:18px;letter-spacing:-.32px;font-weight:580;l
  @keyframes flow{0%,100%{transform:rotate(-9deg) scaleY(.26)}35%{transform:rotate(12deg) scale(.94,.9)}70%{transform:rotate(-7deg) scale(.85,.54)}}
 }
 #scene[data-look=glass] :is(.gear,.pane,.iconchip,.calendar,.notices){
- background:var(--reva-glass),linear-gradient(#29293126,#1c1c212f);
+ background:var(--reva-glass),linear-gradient(#2020201a,#18181822);
  border-color:#ffffffdc #ffffff57 #f1ffffb5 #ffffff7a;
  box-shadow:var(--reva-bevel),0 0 0 .65px #14141b38,0 5px 12px -4px #11111942;
 }
 #scene[data-look=glass] .gear .orb{background:transparent;box-shadow:none;border-color:transparent}
 #scene[data-look=glass] :is(.pane,.calendar,.notices){background:var(--reva-panel);backdrop-filter:var(--reva-frost)}
 #scene[data-look=glass] :is(.face,.glass,.glass button){text-shadow:var(--reva-legibility)}
-#scene[data-look=glass] .glass svg{filter:drop-shadow(0 1px 1px #000a)}
+#scene[data-look=glass] .glass svg{filter:drop-shadow(0 1px 1px #000b) drop-shadow(0 0 2px #0006)}
+#scene[data-look=glass] .face :is(.alerts,.clock,.brand){color:#fff}
 #scene[data-look=glass] .strip:before{box-shadow:0 1px 2px #0004}
-.response{overflow:hidden;text-overflow:ellipsis}
+.response{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.speaking{display:inline-flex;align-items:center;justify-content:center;gap:2px;flex:none;height:26px;color:var(--focus)}
+.speaking i{height:8px;width:2px;border-radius:8px;background:currentColor;box-shadow:0 1px 2px #16122542}
+.speaking i:nth-child(2){height:16px;animation-delay:-.53s}
+.speaking i:nth-child(3){height:23px;animation-delay:-.18s}
+.speaking i:nth-child(4){height:19px;animation-delay:-.64s}
+.speaking i:nth-child(5){height:25px;animation-delay:-.32s}
+.speaking i:nth-child(6){height:14px;animation-delay:-.11s}
+.speaking i:nth-child(7){animation-delay:-.46s}
+@media(prefers-reduced-motion:no-preference){
+ .speaking i{animation-name:reva-speaking;animation-duration:.93s;animation-timing-function:ease-in-out;animation-iteration-count:infinite}
+ @keyframes reva-speaking{0%,100%{transform:scaleY(.34)}24%{transform:scaleY(1)}48%{transform:scaleY(.28)}74%{transform:scaleY(.74)}}
+}
 #scene.armed .face .mark{color:#f8b069}
 .task-list{scrollbar-width:thin;scrollbar-color:#ffffff55 transparent}
 .task{overflow-wrap:anywhere}

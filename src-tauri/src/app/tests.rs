@@ -288,21 +288,21 @@ fn ipc_001_feature_status_joins_release_scope_and_progress() -> anyhow::Result<(
     Ok(())
 }
 
+fn grants(doc: &Value, expected: &[&str]) -> anyhow::Result<()> {
+    use std::collections::BTreeSet;
+    let entries = list(doc, "/permissions")?;
+    let actual = entries
+        .iter()
+        .map(|v| v.as_str().context("grant must be a string"))
+        .collect::<anyhow::Result<BTreeSet<_>>>()?;
+    ensure!(entries.len() == expected.len() && actual.len() == entries.len());
+    ensure!(actual == expected.iter().copied().collect::<BTreeSet<_>>());
+    Ok(())
+}
+
 #[test]
 fn ipc_001_measure_is_island_only() -> anyhow::Result<()> {
     use std::collections::BTreeSet;
-
-    fn grants(doc: &Value, expected: &[&str]) -> anyhow::Result<()> {
-        let entries = list(doc, "/permissions")?;
-        let actual = entries
-            .iter()
-            .map(|v| v.as_str().context("grant must be a string"))
-            .collect::<anyhow::Result<BTreeSet<_>>>()?;
-        ensure!(entries.len() == expected.len() && actual.len() == entries.len());
-        ensure!(actual == expected.iter().copied().collect::<BTreeSet<_>>());
-        Ok(())
-    }
-
     let island: Value = serde_json::from_str(include_str!("../../capabilities/island.json"))?;
     let settings: Value = serde_json::from_str(include_str!("../../capabilities/settings.json"))?;
     let grant = json!("allow-measure-interactive-geometry");
@@ -326,7 +326,7 @@ fn ipc_001_measure_is_island_only() -> anyhow::Result<()> {
                 .context("command")
         })
         .collect::<anyhow::Result<Vec<_>>>()?;
-    ensure!(names.iter().copied().collect::<BTreeSet<_>>().len() == 18);
+    ensure!(names.iter().copied().collect::<BTreeSet<_>>().len() == 19);
     ensure!(
         names
             == [
@@ -342,6 +342,7 @@ fn ipc_001_measure_is_island_only() -> anyhow::Result<()> {
                 "open_settings_window",
                 "voice_action",
                 "island_tool",
+                "read_result",
                 "island_days",
                 "island_tint",
                 "island_microphone",
@@ -379,9 +380,28 @@ fn ipc_001_measure_is_island_only() -> anyhow::Result<()> {
             "allow-request-permission",
             "allow-voice-action",
             "allow-island-tool",
+            "allow-island-tint",
             "allow-note-window",
             "allow-api-keys",
             "allow-get-feature-status",
+        ],
+    )?;
+    Ok(())
+}
+
+#[test]
+fn reader_only_receives_its_result_and_display_controls() -> anyhow::Result<()> {
+    let reader: Value = serde_json::from_str(include_str!("../../capabilities/reader.json"))?;
+    ensure!(at(&reader, "/windows")? == &json!(["reader-*"]));
+    grants(
+        &reader,
+        &[
+            "core:event:allow-listen",
+            "core:event:allow-unlisten",
+            "core:window:allow-is-fullscreen",
+            "core:window:allow-set-fullscreen",
+            "allow-read-result",
+            "allow-island-tint",
         ],
     )?;
     Ok(())

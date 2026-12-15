@@ -1,7 +1,7 @@
 import { createTimeline } from 'animejs-island';
 import { invoke } from '@tauri-apps/api/core';
 import { publishRegions } from '../../src/lib/island/regions';
-import { shareTone } from '../../src/lib/island/theme';
+import { glideTone } from '../../src/lib/island/theme';
 import water from './water.json';
 const icons={
     mic: 'M8 6a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0Z M4 11v1a8 8 0 0 0 16 0v-1 M12 20v2',
@@ -60,11 +60,16 @@ const dow=['Minggu','Senin','Selasa','Rabu','Kamis','Jumat','Sabtu'];
 const make=(to,icon,label,cl='round')=>'<button type="button" data-to="'+to+'" class="'+cl+'" title="'+label+'" aria-label="'+label+'">'+ico(icon,20)+'</button>';
 function pane(id,y,height,txt,w=485,delay=0){put(id,560-w/2,y,w,height,txt,'','pane',delay)}
 function gear(x,y,delay=20,key='gear',label='Pengaturan',to='appearance',icon='gear'){put(key,x,y,44,44,'<span class="orb">'+ico(icon,23)+'</span><span class="tail">'+label+'</span>',to,'gear',delay,label)}
+function voiceMark(size){
+ if(!playing)return ico('wave',size,'mark');
+ return '<span class="speaking" role="img" aria-label="REVA sedang berbicara">'+
+   '<i></i>'.repeat(7)+'</span>'
+}
 function primary(mode){
  const wide=mode==='wide'||mode==='wheel';
  const wheelOpen=mode==='wheel';
  const w=wheelOpen?354:wide?308:224,y=wheelOpen?128:12,h=wheelOpen?64:wide?54:44;
- const logo=ico('wave',wide?23:20,'mark')+'<b class="brand">REVA</b>';
+ const logo=voiceMark(wide?23:20)+'<b class="brand">REVA</b>';
  const center=wide?make('listen','mic','Bicara dengan REVA'):'';
  const data=logo+'<span class="grow"></span>'+center+
    '<button data-to="alerts" class="alerts" aria-label="Notifikasi">'+ico('bell',17)+'</button><span class="edge"></span>'+
@@ -100,7 +105,7 @@ function drawPage(page){
  }else if(page==='thinking'){
    put('main',392,14,336,54,ico('wave',22,'mark')+'<span class="act grow">Memproses…</span><span class="stream" aria-hidden="true"><i></i><i></i><i></i></span>'+make('cancel','stop','Hentikan proses'),'','main');
  }else if(page==='reply'){
- put('main',302,16,516,56,ico('wave',20,'mark')+'<span class="act grow response"></span>'+(playing?make('listen','mic','Bicara sekarang')+make('cancel','stop','Hentikan suara'):''),'ask','main')
+ put('main',302,16,516,56,voiceMark(20)+'<span class="act grow response"></span>'+(playing?make('listen','mic','Bicara sekarang')+make('cancel','stop','Hentikan suara'):''),'ask','main')
  }else primary('idle');
 }
 const host=publishRegions(root);
@@ -181,7 +186,6 @@ function show(next){
  clearTimeout(foldTimer);clearTimeout(timer);timer=undefined;
  const t=now();start=t;revision++;
  const first=!bodyMotion;
- if(next!=='hidden'&&material==='adaptive'&&now()>nextSample)void tint();
  const leavingWheel=state==='wheel'&&next!=='wheel';state=next;drawPage(next);const a=parts[0];
  if(!a)throw Error('Tampilan tidak dikenal '+next);
  const to=[a.y,a.width,a.height],g=first?{rect:to.slice(),velocity:[0,0,0]}:geometry(bodyMotion,t);
@@ -204,7 +208,10 @@ function show(next){
  for(const p of parts.slice(1)){
    const entry=install(p,t,panes.get(p.k));if(gather&&entry.base===0)entry.at+=610;panes.set(p.k,entry);
  }
- if(next==='hidden'&&material==='adaptive')clearTint();
+ if(material==='adaptive'){
+   if(next==='hidden')clearTint();
+   else if(parts.length>1||now()>nextSample)void tint()
+ }
  scene.classList.remove('concealed');
  if(next==='reply')face.n.querySelector('.response').textContent=shortReply;
  scene.dataset.state=next;
@@ -366,34 +373,39 @@ function outlineOf(b,t){
 let light=.36;
 function lens(path,box){
  const {x,y,w,h}=box;
- const edge=Math.min(7,h*.13);
+ const edge=Math.min(5.3,h*.104);
  const cx=x+w*light;
  ctx.save();
  ctx.clip(path);
  const bevel=ctx.createLinearGradient(x,y,x+w*.25,y+h*2);
- bevel.addColorStop(0,'#e8faff95');bevel.addColorStop(.19,'#a1b5fa13');
- bevel.addColorStop(.46,'#1d335027');bevel.addColorStop(.79,'#daf7ff75');
- bevel.addColorStop(1,'#798aba13');
+ bevel.addColorStop(0,'#ffffff99');bevel.addColorStop(.19,'#ffffff14');
+ bevel.addColorStop(.46,'#1212121b');bevel.addColorStop(.79,'#ffffff5c');
+ bevel.addColorStop(1,'#21212110');
  ctx.strokeStyle=bevel;ctx.lineWidth=edge*2;ctx.stroke(path);
  const rim=ctx.createLinearGradient(x+w*.13,y,x+w*.13+8,y+h);
- rim.addColorStop(0,'#ffffffca');rim.addColorStop(.08,'#dffaff18');
- rim.addColorStop(.19,'#07132924');rim.addColorStop(.7,'#4f6d9020');
- rim.addColorStop(.92,'#101b3319');rim.addColorStop(1,'#fcffffaf');
+ rim.addColorStop(0,'#ffffffca');rim.addColorStop(.08,'#ffffff21');
+ rim.addColorStop(.19,'#1212121d');rim.addColorStop(.7,'#2121210a');
+ rim.addColorStop(.92,'#1b1b1b17');rim.addColorStop(1,'#ffffffc0');
  ctx.strokeStyle=rim;ctx.lineWidth=edge;ctx.stroke(path);
  // Bend each edge highlight with the surface normal. Refraction through
  // the curved shell shifts the reflected band toward the opposite edge.
  for(const sign of [-1,1]){
    const side=sign===1?x+w:x, radius=h/2;
    const d=sign===1?light:1-light;
-   const arc=ctx.createRadialGradient(side-sign*radius,y+radius,Math.max(0,radius-edge*1.55),side-sign*radius,y+radius,radius);
-   arc.addColorStop(0,'#a6d6ff00');arc.addColorStop(.45,'#4371a01c');
-   arc.addColorStop(.84,'rgba(205,240,255,'+(.12+.24*d)+')');
-   arc.addColorStop(1,'#ffffff60');ctx.fillStyle=arc;
-   ctx.fillRect(side-(sign===1?radius:0),y,radius,h);
+   // Fade at the tangents: rectangular half-caps leave seams on white.
+   const center=side-sign*radius;
+   const arc=ctx.createLinearGradient(center,y,side,y);
+   arc.addColorStop(0,'#ffffff00');
+   arc.addColorStop(.58,'rgba(255,255,255,'+(.09+.17*d)+')');
+   arc.addColorStop(1,'#ffffff57');
+   const angle=sign===1?0:Math.PI;
+   ctx.beginPath();
+   ctx.arc(center,y+radius,Math.max(0,radius-edge*.42),angle-Math.PI/2,angle+Math.PI/2);
+   ctx.strokeStyle=arc;ctx.lineWidth=edge*.48;ctx.stroke();
  }
  const glow=ctx.createRadialGradient(cx,y,0,cx,y,Math.max(34,w*.36));
- glow.addColorStop(0,'#ffffffc9');glow.addColorStop(.55,'#e5f6ff44');glow.addColorStop(1,'#ffffff00');
- ctx.strokeStyle=glow;ctx.lineWidth=3.2;ctx.stroke(path);
+ glow.addColorStop(0,'#ffffffc9');glow.addColorStop(.55,'#ffffff50');glow.addColorStop(1,'#ffffff00');
+ ctx.strokeStyle=glow;ctx.lineWidth=2.45;ctx.stroke(path);
  ctx.restore()
 }
 function paint(time){
@@ -454,30 +466,38 @@ function paint(time){
    if(edge)boxes.set(key,{x,y,w:p.width,h:p.height,n});
    if(k>0&&k<.9999)drop(p,k,box,x,y,body,shine,spots);
  }
- const color=ctx.createLinearGradient(0,box.y,0,box.y+Math.max(58,h));
+ const color=ctx.createLinearGradient(0,box.y,0,box.y+Math.max(1,h));
  if(material==='glass'){
    color.addColorStop(0,'#ffffffaa');
-   color.addColorStop(.075,'#f4fcff46');
-   color.addColorStop(.18,'#23252d21');
-   color.addColorStop(.5,'#20202719');
-   color.addColorStop(.82,'#28283225');
-   color.addColorStop(.96,'#ecffff66');
+   color.addColorStop(.075,'#ffffff42');
+   color.addColorStop(.18,'#1818180f');
+   color.addColorStop(.5,'#12121206');
+   color.addColorStop(.82,'#20202014');
+   color.addColorStop(.96,'#ffffff66');
    color.addColorStop(1,'#ffffffc9');
  }
  else {const ink=getComputedStyle(scene).getPropertyValue('--ink');color.addColorStop(0,ink);color.addColorStop(1,ink)}
  ctx.save();ctx.globalAlpha=material==='adaptive'?.86:1;
  ctx.fillStyle=color;
  const pixel=ctx.canvas.width/1120;
- ctx.shadowColor=material==='glass'?'#15151e69':'#26316525';ctx.shadowBlur=7*pixel;ctx.shadowOffsetY=3*pixel;
+ if(material==='glass'){
+   // Cast shadow only outside the silhouette, keeping the centre optically clear.
+   const outside=new Path2D(mainShape);outside.rect(0,0,1120,622);
+   ctx.save();ctx.clip(outside,'evenodd');
+   ctx.shadowColor='#00000038';ctx.shadowBlur=7*pixel;ctx.shadowOffsetY=3*pixel;
+   ctx.fillStyle='#000';ctx.fill(mainShape);ctx.restore();
+ }else{
+   ctx.shadowColor='#26316525';ctx.shadowBlur=7*pixel;ctx.shadowOffsetY=3*pixel;
+ }
  ctx.fill(body);ctx.restore();
 
  if(panes.size){
    ctx.save();ctx.clip(body);ctx.lineWidth=1.45;ctx.strokeStyle='#f7f4ffaa';ctx.stroke(shine);ctx.restore();
  }
- ctx.save();ctx.globalCompositeOperation='destination-over';ctx.fillStyle=material==='glass'?'#f8fdff75':'#36384df9';ctx.fill(spots);ctx.restore();
+ ctx.save();ctx.globalCompositeOperation='destination-over';ctx.fillStyle=material==='glass'?'#ffffff75':'#36384df9';ctx.fill(spots);ctx.restore();
  const attached=[...panes.values()].some(p=>{const k=phaseAt(p,t);return k>.08&&k<.65});
  const gloss=ctx.createLinearGradient(0,box.y,0,box.y+h);
- gloss.addColorStop(0,'#ffffffce');gloss.addColorStop(.45,'#dddfff32');gloss.addColorStop(1,'#eeeeff6a');
+ gloss.addColorStop(0,'#ffffffce');gloss.addColorStop(.45,'#ffffff38');gloss.addColorStop(1,'#ffffff79');
  ctx.strokeStyle=gloss;ctx.lineWidth=1;ctx.beginPath();
  if(material==='glass')lens(body,box);
  if(!attached)ctx.stroke(mainShape);
@@ -786,7 +806,7 @@ listen(window,'storage',e=>{
  if(e.key==='reva.monitor'||e.key==='reva.avoidTabs')monitorPreferences();
  if(['reva.look','reva.tint','reva.idle','reva.avoidTabs'].includes(e.key))look();
 });
-let tintPass=0, sampled='', nextSample=0, flying, sampling=false;
+let tintPass=0, sampled=false, nextSample=0, flying, sampling=false;
 function transfer(leaving){
  clearTimeout(flying);
  if(leaving){
@@ -799,7 +819,8 @@ function transfer(leaving){
  flying=setTimeout(()=>{host.sync();void tint()},reduced.matches?0:325)
 }
 function clearTint(){
- sampled='';shareTone();tintPass++;scene.style.removeProperty('--ink');scene.style.removeProperty('--tone');
+ sampled=false;tintPass++;glideTone(scene);for(const p of panes.values())glideTone(p.n);
+ scene.style.removeProperty('--ink');scene.style.removeProperty('--tone');
  if(material==='adaptive'&&bodyMotion&&state!=='tiny')wake()
 }
 function look(){
@@ -814,16 +835,25 @@ function look(){
  else if(state!=='hidden'){wake();if(material==='adaptive')void tint()}
 }
 async function tint(){
- if(sampling||material!=='adaptive'||document.hidden||root.hasAttribute('data-transfer'))return;
+ if(sampling||state==='hidden'||material!=='adaptive'||document.hidden||root.hasAttribute('data-transfer'))return;
  sampling=true;
- const pass=++tintPass;
+ const pass=++tintPass,layout=state;
+ nextSample=now()+950;
  try{
-  const rgb=await invoke('island_tint');
-  if(pass!==tintPass||state==='hidden'||material!=='adaptive'||document.hidden)return;
-  if(sampled===rgb.join(','))return;
-  sampled=rgb.join(',');shareTone(rgb);
-  const tone='rgb('+rgb.join(',')+')';scene.style.setProperty('--ink',tone);scene.style.setProperty('--tone',tone);wake()
- }catch{if(pass===tintPass&&sampled)clearTint()}finally{sampling=false}
+  const colors=await invoke('island_tint',{layout});
+  if(pass!==tintPass||layout!==state||material!=='adaptive'||document.hidden||root.hasAttribute('data-transfer'))return;
+  if(!Array.isArray(colors?.[0]))throw Error('Warna tidak tersedia');
+  glideTone(scene,colors[0],wake);
+  // Layout order, not command names, determines the location after wheel rotation.
+  parts.slice(1).forEach((part,i)=>{
+   const pane=panes.get(part.k);
+   if(pane?.open)glideTone(pane.n,colors[i+1])
+  });
+  sampled=true
+ }catch{if(pass===tintPass&&sampled)clearTint()}finally{
+   sampling=false;
+   if(layout!==state&&pass===tintPass)void tint()
+ }
 }
 strip.setAttribute('aria-pressed',String(pinned));
 look();layout();show(rest());
@@ -843,11 +873,12 @@ const events={
    else if(['voice','thinking'].includes(state)||/izin|gagal|habis|belum/i.test(s))respond(s)
  },
  'voice:playing':v=>{
+   if(playing===v)return;
    playing=v;clearTimeout(replyTimer);
    if(state==='reply'){
      show('reply');
      if(!v)replyTimer=setTimeout(()=>{if(state==='reply')show(rest())},4400)
-   }
+   }else if(shell.querySelector('.speaking')||v&&['idle','wide'].includes(state))show(state)
  },
  'voice:reply':respond,
  'island:escape':()=>{if(expanded()||state==='reply'||presenting)closeSurfaces()},
@@ -868,5 +899,5 @@ const events={
  }
 };
 const minute=setInterval(()=>{const clock=shell.querySelector('.clock');if(clock&&clock.textContent!==timeString())clock.textContent=timeString()},15000);
-return {events,daily,alarms,dispose(){clearTimeout(flying);stop.abort();cancelTransition();clearTimeout(hitTimer);clearTimeout(coverageTimer);host.destroy();clearInterval(minute);clearTimeout(timer);clearTimeout(foldTimer);clearTimeout(replyTimer);cancelAnimationFrame(raf);face?.tl.cancel()}}
+return {events,daily,alarms,dispose(){tintPass++;glideTone(scene);for(const p of panes.values())glideTone(p.n);clearTimeout(flying);stop.abort();cancelTransition();clearTimeout(hitTimer);clearTimeout(coverageTimer);host.destroy();clearInterval(minute);clearTimeout(timer);clearTimeout(foldTimer);clearTimeout(replyTimer);cancelAnimationFrame(raf);face?.tl.cancel()}}
 }

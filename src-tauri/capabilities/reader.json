@@ -1,0 +1,13 @@
+{
+  "identifier": "reader",
+  "description": "Standalone read-only results. Each window can take its own result once.",
+  "windows": ["reader-*"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-is-fullscreen",
+    "core:window:allow-set-fullscreen",
+    "allow-read-result",
+    "allow-island-tint"
+  ]
+}

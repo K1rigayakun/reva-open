@@ -1,38 +1,117 @@
+<script module lang="ts">
+  export const transcriptDelayKey = 'reva.transcriptAutoCloseSeconds';
+  export const transcriptDelays = [
+    [0, 'Sampai saya tutup'], [15, 'Setelah 15 detik'], [30, 'Setelah 30 detik'],
+    [60, 'Setelah 1 menit'], [120, 'Setelah 2 menit'],
+  ] as const;
+
+  export function transcriptDelay(): number {
+    try {
+      const saved = localStorage.getItem(transcriptDelayKey);
+      return transcriptDelays.find(([seconds]) => String(seconds) === saved)?.[0] ?? 0;
+    } catch { return 0; }
+  }
+</script>
+
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
   import IslandIcon from './IslandIcon.svelte';
   let current = $state('');
-  let closing = $state(false);
+  let closing = $state<'manual' | 'automatic' | null>(null);
+  let panel = $state<HTMLElement>();
   let body = $state<HTMLElement>();
   let ticket = 0;
-  async function close() {
-    if(closing)return;
-    const version=++ticket;
-    closing=true;
-    if(!matchMedia('(prefers-reduced-motion: reduce)').matches)
-      await new Promise(resolve=>setTimeout(resolve,245));
-    if(version!==ticket)return;
-    current='';
-    closing=false;
-    await getCurrentWebviewWindow().hide();
+  let disposed = false;
+  let playing = false;
+  let timer: ReturnType<typeof setTimeout>;
+
+  function cancel() {
+    clearTimeout(timer);
+    ticket++;
+    closing = null;
   }
-  onMount(()=>{
-    const sub=getCurrentWebviewWindow().listen<string>('voice:transcript',event=>{
-      if(!event.payload){void close();return}
-      ticket++;closing=false;current=event.payload.trim();
-      void tick().then(()=>body?.scrollTo(0,0));
-    });
-    return ()=>{ticket++;void sub.then(off=>off())};
+
+  function reading() {
+    const selection = document.getSelection();
+    return playing || panel?.matches(':hover, :focus-within') ||
+      (body && selection && !selection.isCollapsed && selection.containsNode(body, true));
+  }
+
+  function close(mode: 'manual' | 'automatic') {
+    if (disposed || closing === 'manual') return;
+    cancel();
+    const version = ticket;
+    closing = mode;
+    const duration = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 245;
+    timer = setTimeout(() => {
+      if (version !== ticket) return;
+      if (mode === 'automatic' && (reading() || !transcriptDelay())) {
+        cancel();
+        return;
+      }
+      current = '';
+      closing = null;
+      void getCurrentWebviewWindow().hide();
+    }, duration);
+  }
+
+  // An interaction can also interrupt an automatic fade. Explicit dismissal always wins.
+  function restart() {
+    if (disposed || !current || closing === 'manual') return;
+    cancel();
+    const seconds = transcriptDelay();
+    if (!seconds || reading()) return;
+    const version = ticket;
+    timer = setTimeout(() => {
+      if (version === ticket && !reading() && transcriptDelay() === seconds) close('automatic');
+    }, seconds * 1000);
+  }
+
+  onMount(() => {
+    const win = getCurrentWebviewWindow();
+    const listeners = [
+      win.listen<boolean>('voice:playing', event => {
+        if (disposed || playing === event.payload) return;
+        playing = event.payload;
+        restart();
+      }),
+      win.listen<string>('voice:transcript', event => {
+        if (disposed) return;
+        const text = event.payload.trim();
+        if (!text) { close('manual'); return; }
+        cancel();
+        current = text;
+        const version = ticket;
+        void tick().then(() => {
+          if (version !== ticket) return;
+          body?.scrollTo(0, 0);
+          restart();
+        });
+      }),
+    ];
+    function preference(event: StorageEvent) {
+      if (event.key === transcriptDelayKey || event.key === null) restart();
+    }
+    window.addEventListener('storage', preference);
+    document.addEventListener('selectionchange', restart);
+    return () => {
+      disposed = true;
+      cancel();
+      window.removeEventListener('storage', preference);
+      document.removeEventListener('selectionchange', restart);
+      for (const listener of listeners) void listener.then(off => off());
+    };
   });
 </script>
 
 {#if current}
-  <aside class:closing aria-label="Transkrip jawaban">
+  <aside bind:this={panel} class:closing={!!closing} aria-label="Transkrip jawaban"
+    onpointerenter={restart} onpointerleave={restart} onfocusin={restart} onfocusout={restart}>
     <header><IslandIcon name="sound" size={18}/> REVA <span>Transkrip</span>
-      <button aria-label="Tutup transkrip" onclick={close}><IslandIcon name="close" size={17}/></button>
+      <button aria-label="Tutup transkrip" onclick={() => close('manual')}><IslandIcon name="close" size={17}/></button>
     </header>
-    <article bind:this={body} aria-live="polite">{current}</article>
+    <article bind:this={body} aria-live="polite" onscroll={restart}>{current}</article>
   </aside>
 {/if}
 <style>

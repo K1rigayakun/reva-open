@@ -4,6 +4,7 @@
   import Island from './lib/island/Island.svelte';
   import { mountTheme } from './lib/island/theme';
   import Workspace from './lib/island/Workspace.svelte';
+  import Reader from './lib/island/Reader.svelte';
   import Notes from './lib/island/Notes.svelte';
   import Transcript from './lib/voice/Transcript.svelte';
   import VoiceBar from './lib/voice/VoiceBar.svelte';
@@ -14,7 +15,7 @@
   let bridgeError = $state<string | null>(null);
   let pingCount = $state(0);
   $effect(() => {
-    if (mounted && hostMode === 'tauri-webview2') return mountTheme(windowLabel === 'island');
+    if (mounted && hostMode === 'tauri-webview2') return mountTheme(windowLabel);
   });
 
   $effect(() => {
@@ -47,6 +48,8 @@
   <Transcript />
 {:else if mounted && !bridgeError && windowLabel === 'settings'}
   <Workspace />
+{:else if mounted && !bridgeError && windowLabel.startsWith('reader-')}
+  <Reader />
 {:else if mounted && !bridgeError && windowLabel.startsWith('paper-')}
   <Notes floatingId={windowLabel.slice(6)} />
 {:else if mounted && !bridgeError && windowLabel === 'island'}

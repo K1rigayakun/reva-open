@@ -12,6 +12,7 @@
     "allow-get-feature-status",
     "allow-voice-action",
     "allow-island-tool",
+    "allow-island-tint",
     "allow-note-window",
     "allow-api-keys"
   ]

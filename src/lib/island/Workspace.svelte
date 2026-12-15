@@ -6,6 +6,7 @@
   import IslandIcon from '../voice/IslandIcon.svelte';
   import Notes from './Notes.svelte';
   import DocumentView from './DocumentView.svelte';
+  import { answerReading,opensReader,showResult,summaryRequest,type Reading } from './reader';
   import Access from './Access.svelte';
   import GoogleReader from './GoogleReader.svelte';
   import Orders from './Orders.svelte';
@@ -38,12 +39,27 @@
   let report=$state<Step[]>([]);
   let focus:{day:Date|null;at:number}|null=null;
   let searchFormat:Format='text';
+  async function detach(reading:Reading){
+    try{
+      await showResult(reading);
+      // Keep the active source for follow-up prompts without obscuring the new window.
+      await dismiss(true);
+    }catch{
+      status='Jendela hasil belum bisa dibuka. Hasil tetap tersedia di sini.';
+    }
+  }
+  async function presentDoc(){
+    if(doc&&opensReader(format)){
+      await detach({doc,format,prompt:last,reference:format==='compare'?reference:null});
+    }
+  }
   async function selectMatch(id:number){
     if(pending)return;
     pending=true;error=undefined;
     try{
       doc=await tool<Doc>('match',{match:id});
       matches=null;reference=null;format=searchFormat;
+      await presentDoc();
     }catch(e){feature=32;error=e;retry=()=>void selectMatch(id)}
     finally{pending=false}
   }
@@ -234,6 +250,7 @@
           doc=selected;reference=null;
         }
         last=text;format=documentFormat(q);
+        await presentDoc();
       }else{
         const response=await voice('assistant',text);
         if(response.message==='REVA_DOCUMENT' && response.text?.includes('dokumen')){
@@ -241,13 +258,16 @@
           return await ask(response.text);
         }
         answer=response.text||response.message;
+        if(response.text&&summaryRequest(q)&&!['Tampilkan saja','Catatan lokal','REVA_DOCUMENT'].includes(response.message)){
+          await detach(answerReading(response.text));
+        }
       }
     }catch(e){
       if(isDocument&&String(e)!=='Dibatalkan.'){feature=32;error=e;retry=()=>void ask(text)}
       else if(!isDocument&&(e==='dispatch/permission-required'||e==='dispatch/feature-disabled')){
         status='Periksa izin Tanya AI, Jaringan dan Model lokal di Pengaturan.';
       }else status=problem(e);
-    }finally{pending=false;await tick();input?.focus()}
+    }finally{pending=false;await tick();if(!leaving)input?.focus()}
   }
   let restoring=false;
   async function restorePapers(){
