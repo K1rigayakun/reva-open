@@ -12,13 +12,21 @@ use std::{
     process::{Command, Stdio},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
 };
 use tauri::{AppHandle, Emitter as _, Manager as _, WebviewWindow};
 static SERIAL: AtomicU64 = AtomicU64::new(1);
 static NOTES: Mutex<()> = Mutex::new(());
 static PROMPT: Mutex<Option<String>> = Mutex::new(None);
+// The browser callback and its credentials stay inside a short-lived helper.
+// Keep only the cancellation handle here. A stale panel cannot cancel a newer read.
+struct AccountRead {
+    ticket: String,
+    cancelled: AtomicBool,
+    child: Arc<Mutex<Option<std::process::Child>>>,
+}
+static ACCOUNT: Mutex<Option<Arc<AccountRead>>> = Mutex::new(None);
 const CLOSED: &str = "Operasi dibatalkan.";
 const FAIL: &str = "Alat lokal belum tersedia.";
 fn access(
@@ -35,6 +43,9 @@ fn access(
     .map_err(|e| e.code())
 }
 const SURFACE_WORDS: &[&str] = &[
+    "gmail",
+    "google calendar",
+    "kalender google",
     "lampirkan",
     "kirim dokumen",
     "pesan suara",
@@ -194,6 +205,9 @@ fn run(window: &WebviewWindow, request: &Value) -> Result<Value, String> {
         let text = PROMPT.lock().map_err(|_| CLOSED)?.take();
         return Ok(serde_json::json!(text));
     }
+    if matches!(op, "google-read" | "google-cancel") {
+        return google(window, request, op);
+    }
     let (feature, verb) = match op {
         "list" => (236, "open"),
         "save" | "forget" => (236, "save"),
@@ -228,17 +242,76 @@ fn run(window: &WebviewWindow, request: &Value) -> Result<Value, String> {
     Ok(value)
 }
 
+fn google(window: &WebviewWindow, request: &Value, op: &str) -> Result<Value, String> {
+    let ticket = request
+        .get("ticket")
+        .and_then(Value::as_str)
+        .filter(|s| s.len() == 36 && s.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-'))
+        .ok_or(CLOSED)?;
+    if window.label() != "settings" {
+        return Err(CLOSED.into());
+    }
+    if op == "google-cancel" {
+        let task = ACCOUNT.lock().map_err(|_| CLOSED)?.clone();
+        if let Some(task) = task.filter(|job| job.ticket == ticket) {
+            task.cancelled.store(true, Ordering::Release);
+            if let Some(proc) = task.child.lock().map_err(|_| CLOSED)?.as_mut() {
+                let _ = proc.kill();
+            }
+        }
+        return Ok(Value::Null);
+    }
+    if !window.is_visible().unwrap_or(false) {
+        return Err(CLOSED.into());
+    }
+    let input: &[u8] = match request.get("service").and_then(Value::as_str) {
+        Some("calendar") => br#"{"op":"google-read","service":"calendar"}"#,
+        Some("gmail") => br#"{"op":"google-read","service":"gmail"}"#,
+        _ => return Err(CLOSED.into()),
+    };
+    let core = window.state::<AppCore>();
+    let auth = access(&core, 121, "open")?;
+    let task = Arc::new(AccountRead {
+        ticket: ticket.to_owned(),
+        cancelled: AtomicBool::new(false),
+        child: Arc::new(Mutex::new(None)),
+    });
+    {
+        let mut current = ACCOUNT.lock().map_err(|_| CLOSED)?;
+        if current.is_some() {
+            return Err("google/busy".into());
+        }
+        *current = Some(task.clone());
+    }
+    let result = execute_script(&core, &auth, input, Some(&task));
+    *ACCOUNT.lock().map_err(|_| CLOSED)? = None;
+    if task.cancelled.load(Ordering::Acquire) || !window.is_visible().unwrap_or(false) {
+        return Err(CLOSED.into());
+    }
+    access(&core, 121, "open")?;
+    result
+}
+
 fn execute_tool(
     core: &AppCore,
     auth: &crate::registry::AuthorizedAction,
     input: &[u8],
+) -> Result<Value, String> {
+    execute_script(core, auth, input, None)
+}
+
+fn execute_script(
+    core: &AppCore,
+    auth: &crate::registry::AuthorizedAction,
+    input: &[u8],
+    account: Option<&AccountRead>,
 ) -> Result<Value, String> {
     let bin = option_env!("REVA_PYTHON")
         .map(Path::new)
         .filter(|p| p.is_absolute() && p.is_file())
         .ok_or(FAIL)?;
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("voice/island_tools.py");
-    let child = Arc::new(Mutex::new(None::<std::process::Child>));
+    let child = account.map(|job| job.child.clone()).unwrap_or_default();
     let stop = child.clone();
     let permit = core
         .acquire(auth, move || {
@@ -261,7 +334,7 @@ fn execute_tool(
     let lease = permit
         .start(|| {
             let mut slot = child.lock().map_err(|_| CLOSED.to_owned())?;
-            if !signal.admit() {
+            if account.is_some_and(|job| job.cancelled.load(Ordering::Acquire)) || !signal.admit() {
                 return Err(CLOSED.to_owned());
             }
             let proc = slot.insert(

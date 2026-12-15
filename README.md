@@ -45,6 +45,16 @@ Use the Python setup above for the local tools as well. Supported inputs are UTF
 
 Check the selected columns and source rows before relying on any comparisons or financial estimates. Editing creates a preview of changed text or values. Exporting that preview does not preserve workbook formulas or original formatting.
 
+## One-time Google reads (development)
+
+Use **Cek Gmail** or **Lihat Kalender Google** in **Tanya**. REVA opens a connection panel. Nothing is fetched until you select the connect button, choose your own desktop client JSON in the Windows picker and authorize the requested service with Google.
+
+1. Follow the [Python setup](docs/VOICE.md) before compiling. The reader uses the same interpreter and the dependencies in `src-tauri/voice/requirements.txt`. It needs no voice model or Gemini key.
+2. Use your own Google Cloud project with the Gmail API or Google Calendar API enabled. Set up the consent screen and a [Desktop app OAuth client](https://developers.google.com/identity/protocols/oauth2/native-app). Keep its downloaded JSON outside the repository. Only choose credentials from a project you trust.
+3. Enable the session's credential manager in **Pengaturan → Kunci API**. Check the account and requested permission in the browser. Close the panel to cancel the local request. You can also revoke Google access in your Google account.
+
+Gmail uses [metadata access](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/get) for up to 12 inbox entries. REVA displays sender, subject, received time and unread state. The [calendar reader](https://developers.google.com/workspace/calendar/api/v3/reference/events/list) shows the titles and times of up to 60 primary calendar events over seven local dates, starting today. These are separate read-only requests. The helper does not persist tokens. The panel discards the list when closed. There is no synchronization to local notes, email delivery or meeting creation. Live authorization and results still need verification with a consenting account.
+
 ## Run from source
 
 Use Windows 11, WebView2, Visual Studio Build Tools with the Windows SDK and C++ tools, a current stable Rust MSVC toolchain, Node.js and the pnpm version pinned in package.json.

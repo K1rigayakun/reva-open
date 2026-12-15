@@ -7,6 +7,7 @@
   import Notes from './Notes.svelte';
   import DocumentView from './DocumentView.svelte';
   import Access from './Access.svelte';
+  import GoogleReader from './GoogleReader.svelte';
   import Orders from './Orders.svelte';
   import { orderRequest } from './orders';
   import Memory from './Memory.svelte';
@@ -22,7 +23,8 @@
   import { contextualDocument,compareDocument,documentFormat,type Format } from './document';
   import './surface.css';
 
-  const titles={draft:'Draf email',memory:'Ingatan',orders:'Pesanan',inbox:'Kotak masuk',ask:'Tanya REVA',notes:'Catatan',today:'Agenda',settings:'Pengaturan',voice:'Suara'};
+  const titles={gmail:'Gmail',calendar:'Kalender Google',draft:'Draf email',memory:'Ingatan',orders:'Pesanan',inbox:'Kotak masuk',ask:'Tanya REVA',notes:'Catatan',today:'Agenda',settings:'Pengaturan',voice:'Suara'};
+  let connecting=$state(false);
   type Page=keyof typeof titles;
   let page=$state<Page>('ask'), pending=$state(false), error=$state<unknown>(), status=$state(''), dirty=$state(false);
   let doc=$state.raw<Doc|null>(null), target=$state<Target>({}), entries=$state<Note[]>([]);
@@ -88,6 +90,8 @@
     if(page==='ask'){await tick();input?.focus()}
   }
   async function dismiss(park=false){
+    if(park && connecting)return;
+    if(page==='gmail'||page==='calendar')park=false;
     if(leaving||(!park&&(dirty||pending))){if(dirty)status='Simpan atau batalkan perubahan dulu.';return}
     const ticket=++exitTicket;
     leaving=true;
@@ -110,6 +114,15 @@
     const text=value.trim(),q=text.toLowerCase();
     if(!text||!canMove())return;
     prompt='';
+    const google=q.match(/^(?:(?:hey reva|hai reva|reva|tolong|coba|bantu)[,\s]+)*(?:(?:sambungkan|hubungkan|lihat|buka|cek|periksa|tampilkan|bacakan)\s+)?(?:(?:akun|agenda|jadwal|daftar email|kotak masuk|email masuk)(?: di| dari)?\s+)?(gmail|kalender google|google calendar)(?: saya| aku|ku)?[.!?]*$/);
+    if(google){
+      version++;page=google[1]==='gmail'?'gmail':'calendar';return;
+    }
+    if(/\b(?:gmail|kalender google|google calendar)\b/.test(q) && !q.includes('@')){
+      page='ask';
+      answer='Belum ada akses akun untuk perintah ini. Coba “cek Gmail” atau “lihat Kalender Google”.';
+      return;
+    }
     if(/\b(?:pesan suara|voice note)\b/.test(q)){
       page='ask';
       if(/\b(?:jangan|tidak usah|ga usah|gak usah|batal|tanpa|kirim\w*|balas\w*|teruskan|hapus\w*|bagikan|simpan\w*)\b/.test(q)){
@@ -258,7 +271,13 @@
   {#if inboxPrompt}
     <div hidden={page!=='inbox'} inert={page!=='inbox'} class="content scroll"><Inbox prompt={inboxPrompt}/></div>
   {/if}
-  {#if page==='draft'}
+  {#if page==='gmail'||page==='calendar'}
+    <div class="content scroll">
+      {#key version}
+        <GoogleReader service={page} settings={()=>void show('settings')} busy={value=>connecting=value}/>
+      {/key}
+    </div>
+  {:else if page==='draft'}
     <div class="content"><MailDraft request={localPrompt} changed={v=>dirty=v} done={()=>void show('ask')}/></div>
   {:else if page==='memory'}
     <div class="content">{#key version}<Memory request={localPrompt} changed={v=>dirty=v} open={target=>void show('notes',target)}/>{/key}</div>

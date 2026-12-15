@@ -130,7 +130,10 @@ def choose(ext=None, title=None):
             if not selected:
                 raise Message("Dibatalkan.")
             return selected
-        if ext:
+        if ext=="google":
+            dest=filedialog.askopenfilename(parent=root, title=title,
+                filetypes=[("Klien OAuth Google Desktop", "*.json")])
+        elif ext:
             dest = filedialog.asksaveasfilename(parent=root, title="Simpan salinan REVA",
                 defaultextension="."+ext, filetypes=[(ext.upper(), "*."+ext)], confirmoverwrite=True)
         else:
@@ -143,6 +146,10 @@ def choose(ext=None, title=None):
     file = Path(dest)
     if not file.is_absolute() or file.drive.startswith("\\") or ":" in file.name or file.is_symlink():
         raise Message("Pilih berkas lokal biasa.")
+    if ext=="google":
+        if file.suffix.lower()!=".json" or any(p.is_junction() or p.is_symlink() for p in file.parents):
+            raise Message("google/client")
+        return file
     if ext and (file.suffix.lower() != "."+ext or file.exists()):
         raise Message("Gunakan nama baru dengan akhiran ."+ext+". Berkas asli tetap utuh.")
     return file
@@ -271,6 +278,12 @@ def excel(rows):
 
 def main(req):
     op=req["op"]
+    if op=="google-read":
+        import google_reader
+        try:
+            return google_reader.read(req["service"], choose, ROOT)
+        except google_reader.Unavailable as exc:
+            raise Message(str(exc)) from None
     if op in {"list","save","forget"}:
         return notes(req)
     if op=="inbox":
