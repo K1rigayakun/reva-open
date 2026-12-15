@@ -373,36 +373,31 @@ function outlineOf(b,t){
 let light=.36;
 function lens(path,box){
  const {x,y,w,h}=box;
- const edge=Math.min(5.3,h*.104);
+ // Use the same closed contour for every optical layer. Separate semicircles
+ // leave visible end caps where the straight edge meets the curve.
+ const edge=Math.min(6,h*.12);
  const cx=x+w*light;
  ctx.save();
+ ctx.lineJoin='round';
  ctx.clip(path);
- const bevel=ctx.createLinearGradient(x,y,x+w*.25,y+h*2);
- bevel.addColorStop(0,'#ffffff99');bevel.addColorStop(.19,'#ffffff14');
- bevel.addColorStop(.46,'#1212121b');bevel.addColorStop(.79,'#ffffff5c');
- bevel.addColorStop(1,'#21212110');
- ctx.strokeStyle=bevel;ctx.lineWidth=edge*2;ctx.stroke(path);
- const rim=ctx.createLinearGradient(x+w*.13,y,x+w*.13+8,y+h);
- rim.addColorStop(0,'#ffffffca');rim.addColorStop(.08,'#ffffff21');
- rim.addColorStop(.19,'#1212121d');rim.addColorStop(.7,'#2121210a');
- rim.addColorStop(.92,'#1b1b1b17');rim.addColorStop(1,'#ffffffc0');
- ctx.strokeStyle=rim;ctx.lineWidth=edge;ctx.stroke(path);
- // Bend each edge highlight with the surface normal. Refraction through
- // the curved shell shifts the reflected band toward the opposite edge.
- for(const sign of [-1,1]){
-   const side=sign===1?x+w:x, radius=h/2;
-   const d=sign===1?light:1-light;
-   // Fade at the tangents: rectangular half-caps leave seams on white.
-   const center=side-sign*radius;
-   const arc=ctx.createLinearGradient(center,y,side,y);
-   arc.addColorStop(0,'#ffffff00');
-   arc.addColorStop(.58,'rgba(255,255,255,'+(.09+.17*d)+')');
-   arc.addColorStop(1,'#ffffff57');
-   const angle=sign===1?0:Math.PI;
-   ctx.beginPath();
-   ctx.arc(center,y+radius,Math.max(0,radius-edge*.42),angle-Math.PI/2,angle+Math.PI/2);
-   ctx.strokeStyle=arc;ctx.lineWidth=edge*.48;ctx.stroke();
+ const bevel=ctx.createLinearGradient(x,y,x+w*.12,y+h*1.4);
+ bevel.addColorStop(0,'#ffffff36');
+ bevel.addColorStop(.35,'#ffffff04');
+ bevel.addColorStop(.62,'#1717170b');
+ bevel.addColorStop(1,'#ffffff22');
+ // Feather the inner boundary instead of ending the bevel at a hard line.
+ ctx.strokeStyle=bevel;
+ for(const width of [2,1.57,1.15,.76]){
+   ctx.lineWidth=edge*width;
+   ctx.stroke(path);
  }
+ const rim=ctx.createLinearGradient(x,y,x,y+h);
+ rim.addColorStop(0,'#ffffff88');
+ rim.addColorStop(.18,'#ffffff0a');
+ rim.addColorStop(.53,'#ffffff38');
+ rim.addColorStop(.82,'#ffffff0a');
+ rim.addColorStop(1,'#ffffffaa');
+ ctx.strokeStyle=rim;ctx.lineWidth=edge*.52;ctx.stroke(path);
  const glow=ctx.createRadialGradient(cx,y,0,cx,y,Math.max(34,w*.36));
  glow.addColorStop(0,'#ffffffc9');glow.addColorStop(.55,'#ffffff50');glow.addColorStop(1,'#ffffff00');
  ctx.strokeStyle=glow;ctx.lineWidth=2.45;ctx.stroke(path);
@@ -470,9 +465,9 @@ function paint(time){
  if(material==='glass'){
    color.addColorStop(0,'#ffffffaa');
    color.addColorStop(.075,'#ffffff42');
-   color.addColorStop(.18,'#1818180f');
+   color.addColorStop(.18,'#1818180a');
    color.addColorStop(.5,'#12121206');
-   color.addColorStop(.82,'#20202014');
+   color.addColorStop(.82,'#20202011');
    color.addColorStop(.96,'#ffffff66');
    color.addColorStop(1,'#ffffffc9');
  }
@@ -481,11 +476,12 @@ function paint(time){
  ctx.fillStyle=color;
  const pixel=ctx.canvas.width/1120;
  if(material==='glass'){
-   // Cast shadow only outside the silhouette, keeping the centre optically clear.
-   const outside=new Path2D(mainShape);outside.rect(0,0,1120,622);
-   ctx.save();ctx.clip(outside,'evenodd');
-   ctx.shadowColor='#00000038';ctx.shadowBlur=7*pixel;ctx.shadowOffsetY=3*pixel;
-   ctx.fillStyle='#000';ctx.fill(mainShape);ctx.restore();
+   // A soft shadow of the rim avoids the dark antialiasing fringe caused
+   // by clipping an opaque duplicate of the body against its inverse.
+   ctx.save();
+   ctx.shadowColor='#00000055';ctx.shadowBlur=5*pixel;ctx.shadowOffsetY=2*pixel;
+   ctx.strokeStyle='#ffffff80';ctx.lineWidth=2.6;
+   ctx.stroke(mainShape);ctx.restore();
  }else{
    ctx.shadowColor='#26316525';ctx.shadowBlur=7*pixel;ctx.shadowOffsetY=3*pixel;
  }
