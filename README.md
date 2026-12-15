@@ -47,6 +47,10 @@ Use the Python setup above for the local tools as well. Supported inputs are UTF
 
 Check the selected columns and source rows before relying on any comparisons or financial estimates. Editing creates a preview of changed text or values. Exporting that preview does not preserve workbook formulas or original formatting.
 
+For **Cek stok**, provide Stok, Pemakaian harian and Waktu pengadaan (days). Use Satuan stok and Satuan pemakaian for different units, or Satuan for a common unit. REVA can convert kg, g and mg within mass, and liters and ml within volume. Missing unit columns imply matching units. Incompatible units require review. Items at or below the lead time appear first and retain their original row numbers.
+
+For **Perubahan kinerja pendapatan**, provide a Durasi hari column or both Tanggal mulai and Tanggal selesai as inclusive YYYY-MM-DD dates. REVA withholds the change for incompatible or incomplete durations. With no duration fields it compares rows in file order and asks you to verify comparability. **Pendapatan di atas 500 ribu** checks the open file once and identifies matching cells.
+
 ## One-time Google reads (development)
 
 Use **Cek Gmail** or **Lihat Kalender Google** in **Tanya**. REVA opens a connection panel. Nothing is fetched until you select the connect button, choose your own desktop client JSON in the Windows picker and authorize the requested service with Google.

@@ -70,29 +70,56 @@ function invoices(headers:string[],items:Row[]):Report{
       :'Nomor yang sama dapat mewakili beberapa item. Periksa rincian sebelum mengambil keputusan.'};
 }
 
+const units = new Map<string, [string, number]>([
+  ['kg',['mass',1000]],['kilogram',['mass',1000]],['g',['mass',1]],['gram',['mass',1]],
+  ['mg',['mass',0.001]],['miligram',['mass',0.001]],['ton',['mass',1_000_000]],
+  ['l',['volume',1000]],['liter',['volume',1000]],['litre',['volume',1000]],
+  ['ml',['volume',1]],['mililiter',['volume',1]],
+  ['pcs',['unit',1]],['buah',['unit',1]],['unit',['unit',1]]
+]);
+
+function ratio(have:string,use:string) {
+  if(!have||!use)return NaN;
+  if(have===use)return 1;
+  const from=units.get(have),to=units.get(use);
+  return from && to && from[0]===to[0]?from[1]/to[1]:NaN;
+}
+
 function stock(headers:string[],items:Row[]):Report{
   const title='Ketahanan stok';
   const name=headers.findIndex(h=>/^(nama )?(produk|barang|item|sku)$/.test(h));
   const stock=headers.findIndex(h=>/^(stok|stock|persediaan|sisa stok)( sekarang| tersisa| awal| akhir)?$/.test(h));
   const rate=headers.findIndex(h=>/^(konsumsi|keluar|pemakaian|penggunaan|terjual|penjualan|kebutuhan|permintaan)( rata rata)?( per)? (hari|harian)$/.test(h));
   const lead=headers.findIndex(h=>/^(lead time|pengadaan|waktu pengadaan|hari pengadaan|lama pengiriman|waktu kirim|hari kirim)( hari)?$/.test(h));
+  const shared=headers.findIndex(h=>/^(satuan|unit)$/.test(h));
+  const supply=headers.findIndex(h=>/^(satuan|unit) (stok|persediaan|stock)$/.test(h));
+  const usage=headers.findIndex(h=>/^(satuan|unit) (pemakaian|penggunaan|konsumsi|keluar|penjualan|kebutuhan|permintaan)( harian)?$/.test(h));
   if(stock<0||rate<0)return incomplete(title,'kolom Stok dan Pemakaian harian');
+  const hasUnits=shared>=0||supply>=0||usage>=0;
   const results:string[][]=[];
-  let critical=0;
+  let critical=0,unresolved=0;
   for(const {cells,line} of items){
     const quantity=number(cells,stock),use=number(cells,rate),wait=number(cells,lead);
-    const days=quantity>=0&&use>0?quantity/use:NaN;
+    const from=lower(cells,supply<0?shared:supply);
+    const to=lower(cells,usage<0?shared:usage).replace(/ (per )?hari$/,'');
+    const scale=hasUnits?ratio(from,to):1;
+    const days=quantity>=0&&use>0?quantity*scale/use:NaN;
     let action='Periksa input';
-    if(quantity>=0&&use===0)action='Tidak ada pemakaian';
+    if(!finite(scale))action=from&&to?'Satuan tidak sebanding':'Lengkapi satuan';
+    else if(quantity>=0&&use===0)action='Tidak ada pemakaian';
     else if(finite(days)){
       if(!(wait>=0))action='Waktu pengadaan belum jelas';
       else if(days<=wait){action='Perlu dipesan';critical++}
       else action='Jeda '+amount(days-wait)+' hari';
     }
-    results.push([cells[name]||cells[0]||'—',amount(days),action,cite(line)]);
+    if(!finite(scale)||!(quantity>=0)||!(use>=0)||use>0&&!(wait>=0))unresolved++;
+    const conversion=finite(scale)&&scale!==1?' · '+amount(quantity)+' '+from+' = '+amount(quantity*scale)+' '+to:'';
+    results.push([cells[name]||cells[0]||'—',amount(days),action+conversion,cite(line)]);
   }
-  return {title,summary:lead<0?'Tambahkan waktu pengadaan dalam hari untuk menentukan urutan pemesanan.':critical+' baris mencapai batas pengadaan menurut pemakaian tetap per hari.',
-    results,headers:['Barang','Sisa hari','Perkiraan','Sumber'],notice:'Stok dibagi pemakaian harian. Pengiriman diasumsikan tepat waktu.'};
+  results.sort((a,b)=>Number(b[2].startsWith('Perlu dipesan'))-Number(a[2].startsWith('Perlu dipesan')));
+  return {title,summary:critical+' baris mencapai batas pengadaan.'+(unresolved?' '+unresolved+' baris perlu diperiksa.':''),
+    results,headers:['Barang','Sisa hari','Perkiraan','Sumber'],
+    notice:'Pemakaian harian dianggap tetap dan pengiriman tepat waktu.'+(hasUnits?'':' Satuan stok dan pemakaian diasumsikan sama.')};
 }
 
 const quantifier=String.raw`(?:rp\.?\s*)?(-?\d[\d.,]*\d|-?\d)\s*(juta|ribu|jt|rb)?`;
@@ -157,17 +184,44 @@ function expenses(headers:string[],items:Row[]):Report{
     notice:'Penggantian biaya perlu bukti dan persetujuan pemilik.'};
 }
 
+function duration(headers:string[],cells:string[]){
+  const days=headers.findIndex(h=>/^(durasi|lama periode|panjang periode|periode|jumlah) (dalam )?hari$/.test(h));
+  const start=headers.findIndex(h=>/^(tanggal mulai|awal periode|tanggal awal)$/.test(h));
+  const end=headers.findIndex(h=>/^(tanggal selesai|akhir periode|tanggal akhir)$/.test(h));
+  const explicit=days>=0?number(cells,days):undefined;
+  if(explicit!==undefined&&(!Number.isSafeInteger(explicit)||explicit<=0))return NaN;
+  if(start<0&&end<0)return explicit;
+  const parse=(s='')=>{
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(s))return NaN;
+    const utc=Date.parse(s+'T00:00:00Z');
+    return finite(utc)&&new Date(utc).toISOString().slice(0,10)===s?utc:NaN;
+  };
+  const span=(parse(cells[end])-parse(cells[start]))/86_400_000+1;
+  return span>0&&(explicit===undefined||explicit===span)?span:NaN;
+}
+
 function performance(rows:string[][],items:Row[],q:string,column?:number):Report{
   const title='Perubahan kinerja';
   const data=series(rows,q,items,column);
   if(!data?.points.length)return incomplete(title,'kolom angka yang dapat dibandingkan');
   const {key:metric,points,skipped,col}=data;
+  const headers=rows[0].map(key);
+  const unit=headers.findIndex(h=>/^(satuan|unit|satuan metrik)$/.test(h));
+  const unitSet=new Set(items.map(row=>lower(row.cells,unit)));
+  if(unit>=0&&(unitSet.has('')||unitSet.size!==1))
+    return incomplete(title,'satu satuan yang konsisten untuk metrik ini');
+  if(new Set(points.map(p=>p.raw.includes('%'))).size>1)
+    return incomplete(title,'angka dengan format seragam, persentase dan nominal tidak dapat dicampur');
   const comparator=q.match(/(?:di atas|melebihi|lebih dari|di bawah|kurang dari|ambang(?: batas)?|batas|[<>])/i)?.[0];
   const results:string[][]=[];
   const location=(line:number)=>colName(col)+line;
   if(comparator){
-    const threshold=parseQuantity(q.slice(q.indexOf(comparator)+comparator.length).trim().match(new RegExp('^'+quantifier,'i')));
+    const suffix=q.slice(q.indexOf(comparator)+comparator.length).trim();
+    const limit=suffix.match(new RegExp('^'+quantifier,'i'));
+    const threshold=parseQuantity(limit);
     if(!finite(threshold))return incomplete('Periksa batas','angka sesudah “di atas” atau “di bawah”');
+    if(/^\s*%/.test(suffix.slice(limit?.[0].length))&&!points[0].raw.includes('%')&&!unitSet.has('%'))
+      return incomplete('Periksa batas','kolom persentase untuk batas ini');
     const smaller=/bawah|kurang|</.test(comparator);
     for(const p of points){
       if(smaller?p.value<threshold:p.value>threshold){
@@ -175,18 +229,30 @@ function performance(rows:string[][],items:Row[],q:string,column?:number):Report
       }
     }
     return {title:'Periksa batas',summary:metric+' '+(smaller?'di bawah ':'di atas ')+amount(threshold)+' · '+results.length+' temuan.',
-      headers:['Label','Nilai','Jarak ke batas','Sel'],results,notice:skipped?skipped+' baris tanpa angka dilewati.':''};
+      headers:['Label','Nilai','Jarak ke batas','Sel'],results,notice:(skipped?skipped+' baris tanpa angka dilewati. ':'')+
+        (results.length?'Periksa sel sumber dan bandingkan dengan periode sebelumnya sebelum menindaklanjuti.':'')};
   }
   if(points.length<2)return incomplete(title,'minimal dua baris dengan angka');
+  const lengths=new Map(items.map(row=>[row.line,duration(headers,row.cells)]));
+  let skippedPairs=0;
   for(const [i,p] of points.entries()){
     if(!i)continue;
     const previous=points[i-1],delta=p.value-previous.value;
+    const a=lengths.get(previous.line),b=lengths.get(p.line);
+    if(a!==b||Number.isNaN(a)||Number.isNaN(b)){
+      const reason=Number.isNaN(a)||Number.isNaN(b)?'Periksa durasi':a+' dan '+b+' hari';
+      results.push([previous.label+' → '+p.label,'—',reason,location(previous.line)+' → '+location(p.line)]);
+      skippedPairs++;
+      continue;
+    }
     results.push([previous.label+' → '+p.label,amount(delta),previous.value>0?amount(100*delta/previous.value)+'%':'—',
       location(previous.line)+' → '+location(p.line)]);
   }
   return {title,summary:metric+' menurut urutan data yang terbaca.'+(skipped?' '+skipped+' baris dilewati.':''),
     headers:['Antarbaris','Selisih','Perubahan','Sel'],results,
-    notice:'Pastikan durasi periode dan satuannya sama. Persentase hanya dihitung jika nilai awal positif.'};
+    notice:(skippedPairs?skippedPairs+' pasangan tidak dibandingkan karena durasi berbeda atau tidak jelas. ':'')+
+      (lengths.get(points[0].line)===undefined?'Durasi belum tersedia. Periksa kesetaraan periode. ':'')+
+      'Persentase hanya dihitung jika nilai awal positif.'};
 }
 
 export function inspectRows(rows:string[][],items:Row[],prompt:string,column?:number):Report{

@@ -98,7 +98,7 @@ export function requestedMetric(keys:ReturnType<typeof metrics>,prompt:string){
 export function series(rows:string[][],prompt:string,items=filterRows(rows),column?:number){
   const keys=metrics(rows);
   const named=requestedMetric(keys,prompt);
-  const match=keys.find(m=>m.col===column)||named||keys.find(m=>m.col>0&&!/^(no|nomor|id|kode|tahun|bulan)$/i.test(m.key))||keys[0];
+  const match=keys.find(m=>m.col===column)||named||keys.find(m=>m.col>0&&!/^(no|nomor|id|kode|tahun|bulan|(?:durasi|lama periode|panjang periode|periode|jumlah) (?:dalam )?hari)$/i.test(m.key))||keys[0];
   if(!match)return null;
   const labelCol=match.col===0?1:0;
   const points=items.map(({cells,line})=>({label:cells[labelCol]||'Baris '+line,value:numeric(cells[match.col]),raw:cells[match.col],line}))
