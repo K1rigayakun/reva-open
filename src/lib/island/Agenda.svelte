@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import IslandIcon from '../voice/IslandIcon.svelte';
+  import {getReminder,reminderPrefix} from './reminder';
   import { dayKey, type Note, type Target } from './tools';
   import { agendaRows, clock, inCategory, options, relativeDay, shiftDay, viewFor, views, type View } from './agenda';
 
@@ -94,7 +95,9 @@
           {#if !isDay}<small>{relativeDay(row.date,now)}</small>{/if}
           <span>{isDay && row.timing ? row.timing.label : row.title}</span>
           {#if row.date!==row.note.day}<small>Berulang · Buka catatan asal</small>{/if}
-          {#if row.note.link}<small>{row.note.link}</small>{/if}
+          {#if row.note.link.startsWith(reminderPrefix)}
+            {#if !row.done}<small>{getReminder(row.note.link,row.title)?.detail||'Periksa jam pengingat'}</small>{/if}
+          {:else if row.note.link}<small>{row.note.link}</small>{/if}
           {#if row.timing && row.timing.from<row.timing.start}
             <small>Mulai perjalanan atau jeda pukul {clock(row.timing.from)}</small>
           {/if}

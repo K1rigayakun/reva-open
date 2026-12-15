@@ -1,3 +1,4 @@
+import { alarmDue, type AlarmEntry, type DueAlarm } from './reminder';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { agendaRows, shiftDay, clock } from './agenda';
@@ -33,9 +34,9 @@ function due(p:Routine,now:Date){
 }
 
 type Daily={id:string;heading:string;summary:string};
-type Entry=Pick<Note,'id'|'text'|'day'>;
+type Entry=AlarmEntry & Pick<Note,'pinned'>;
 function digest(data:Entry[],now:Date,slot:string,avoidMeetings:boolean){
-  const entries=data.map(item=>({...item,link:'',color:'',updated:0,revision:'',pinned:false}));
+  const entries=data.map(item=>({...item,link:'',color:'',updated:0,revision:''}));
   const today=agendaRows(entries,now);
   const active=today.filter(r=>!r.done);
   const minute=now.getHours()*60+now.getMinutes();
@@ -60,42 +61,64 @@ function digest(data:Entry[],now:Date,slot:string,avoidMeetings:boolean){
   return {id:dayKey(now)+'-'+slot,heading:evening?'Rekap sore':'Agenda pagi',summary:info.join(' · ')};
 }
 
-// A single wake-up clock while enabled. Only the current slot is relevant
-// after sleep. No background titles, calendar results or queries go to disk.
-export function runRoutine(publish:(entry:Daily|null,unread:boolean)=>void){
+// Load calendar entries only on changes, wake-up and date changes.
+// Announcements never include titles. Persist just the identifiers seen today.
+export function runRoutine(
+  publish:(entry:Daily|null,unread:boolean)=>void,
+  alerts:(items:DueAlarm[],fresh:boolean,quiet:boolean)=>void
+){
   let timer:ReturnType<typeof setTimeout>|undefined;
-  let revision=0,disposed=false,delivered='',unavailableUntil=0;
-  const seen='reva.routine.seen';
+  let revision=0,disposed=false,delivered='',loadedDay='',lastTick=0;
+  let cache:Entry[]|undefined;
+  const seen='reva.routine.seen',history='reva.routine.alarms';
   function clear(){
-    delivered='';publish(null,false);
+    cache=undefined;delivered='';publish(null,false);alerts([],false,true);
+  }
+  function notify(rows:Entry[],now:Date,p:Routine){
+    const dueNow=rows.map(r=>alarmDue(r,now)).filter((r):r is DueAlarm=>!!r);
+    const t=clock(now.getHours()*60+now.getMinutes()).replace('.',':');
+    const old=(localStorage.getItem(history)||'').split('|').filter(id=>id.includes(':'+dayKey(now)+':'));
+    const unseen=dueNow.filter(r=>!old.includes(r.id));
+    if(unseen.length){
+      localStorage.setItem(history,old.concat(unseen.map(r=>r.id)).slice(-256).join('|'));
+    }
+    alerts(dueNow,unseen.length>0,quiet(t,p));
+    const slot=due(p,now);
+    if(!slot){
+      if(delivered){delivered='';publish(null,false)}
+      return;
+    }
+    const id=dayKey(now)+'-'+slot;
+    if(id===delivered)return;
+    const item=digest(rows,now,slot,p.meetings);
+    delivered=item?.id||'';
+    publish(item,!!item&&localStorage.getItem(seen)!==item.id);
   }
   async function run(){
     clearTimeout(timer);
+    if(disposed)return;
     const token=++revision;
-    const p=schedule(),now=new Date(),slot=due(p,now);
-    if(disposed||(!p.morning&&!p.evening)){clear();return}
+    const now=new Date();
+    if(now.valueOf()-lastTick>100_000||now.valueOf()<lastTick||loadedDay!==dayKey(now))clear();
+    lastTick=now.valueOf();
     timer=setTimeout(run,60_000-(now.getSeconds()*1000+now.getMilliseconds())+50);
-    if(!slot){clear();return}
-    const id=dayKey(now)+'-'+slot;
-    if(id===delivered||Date.now()<unavailableUntil)return;
-    if(delivered)clear();
     try{
-      const data=await invoke<Entry[]>('island_days');
+      const flags=await invoke<{enabledFeatureIds:number[];grantedPermissions:string[]}>('get_settings_snapshot');
       if(token!==revision||disposed)return;
-      const current=new Date();
-      if(dayKey(current)!==dayKey(now)||due(schedule(),current)!==slot)return;
-      const item=digest(data,current,slot,p.meetings);
-      if(!item){unavailableUntil=Date.now()+55_000;return}
-      delivered=id;
-      publish(item,localStorage.getItem(seen)!==id);
+      if(!flags.enabledFeatureIds.includes(236)||!flags.grantedPermissions.includes('local_files_or_storage')
+          ||!flags.grantedPermissions.includes('windows_system_control')){clear();return}
+      const rows=cache??await invoke<Entry[]>('island_days');
+      if(token!==revision||disposed)return;
+      cache=rows;loadedDay=dayKey(now);
+      notify(rows,new Date(),schedule());
     }catch{
-      if(token===revision){clear();unavailableUntil=Date.now()+55_000}
+      if(token===revision)clear();
     }
   }
   function reset(){
-    revision++;clear();unavailableUntil=0;
+    revision++;clear();
     clearTimeout(timer);
-    if(!disposed)timer=setTimeout(run,450);
+    if(!disposed)timer=setTimeout(run,400);
   }
   function storage(e:StorageEvent){if(!e.key||e.key===scheduleKey)reset()}
   const hooks=[

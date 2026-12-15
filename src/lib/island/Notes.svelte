@@ -4,6 +4,7 @@
   import { paper, problem, tool, type Note, type Target } from './tools';
   import Access from './Access.svelte';
   import IslandIcon from '../voice/IslandIcon.svelte';
+  import {getReminder,reminderPrefix} from './reminder';
   import './surface.css';
 
   let { floatingId='', target={}, changed=()=>{} }:{floatingId?:string; target?:Target;changed?:(v:boolean)=>void}=$props();
@@ -217,7 +218,12 @@
         {#if calendarDay}
           <input type="date" title="Tanggal kalender" aria-label="Tanggal catatan" readonly value={calendarDay}/>
         {/if}
-        <input placeholder="Tautan atau topik terkait" aria-label="Topik terkait" disabled={busy} maxlength="140" bind:value={current.link} oninput={edited}/>
+        {#if current.link.startsWith(reminderPrefix)}
+          <small class="grow">{getReminder(current.link,current.text)?.detail||'Periksa jam mulai. Pengingat tidak aktif.'}</small>
+          <button disabled={busy||saving} onclick={()=>{current.link='';edited()}}>Lepas pengingat</button>
+        {:else}
+          <input placeholder="Tautan atau topik terkait" aria-label="Topik terkait" disabled={busy} maxlength="140" bind:value={current.link} oninput={edited}/>
+        {/if}
       </div>
     {/if}
     {#if !floatingId}

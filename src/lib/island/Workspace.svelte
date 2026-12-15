@@ -15,6 +15,7 @@
   import MailDraft from './MailDraft.svelte';
   import { inboxRequest } from './inbox';
   import Agenda from './Agenda.svelte';
+  import MeetingDraft from './MeetingDraft.svelte';
   import { agendaRequest } from './agenda';
   import { clauses, followDate, inspectSteps, type Step } from './steps';
   import { tool,problem,type Target,type Note,type Doc } from './tools';
@@ -277,7 +278,15 @@
         <ol class="steps" aria-label="Hasil pemeriksaan" aria-live="polite">
           {#each report as step,index (index)}
             <li><div class="line"><strong>{step.title}</strong><span>{step.state}</span></div>
-              <p>{step.detail}</p></li>
+              {#if step.draft}
+                {#key step.draft}
+                  <MeetingDraft draft={step.draft} saved={date=>{step.state='Tersimpan';focus={day:date,at:Date.now()}}}
+                    busy={value=>pending=value} cancelled={()=>step.state='Dibatalkan'}/>
+                {/key}
+              {:else}
+                <p>{step.detail}</p>
+              {/if}
+            </li>
           {/each}
         </ol>
       {:else if answer}<article>{answer}</article>

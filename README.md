@@ -27,7 +27,11 @@ Open **Tanya** and try these requests.
 | “Siapkan draf email untuk dokumen” | Review one email address, subject and message. Select the final document, approve the attachment and save a new, unencrypted `.eml` draft. The draft contains the entire original file, including its metadata. No email is sent. |
 | “Cari dokumen laporan” | Search supported file names in the chosen location. The search has entry and time limits, so a missing result does not prove a file is absent. |
 
-Combine up to six supported checks. Try “Cek jadwal besok, siapkan rapat jam 2 siang, jangan kirim”. REVA checks local entries, shows conflicts and marks the meeting as a draft. “Kalau besoknya?” uses the last date discussed for up to 15 minutes while the panel stays open. For a specific meeting, add “ingatkan aku jam 1” or “ingatkan aku 10 menit sebelumnya”. The next draft defaults to five minutes before the start. The preview creates no conferencing links, calendar events, scheduled reminders or invitations.
+Combine up to six supported checks in **Tanya**. Try “Cek jadwal besok, siapkan rapat jam 2 siang, jangan kirim”. Review the local calendar, start time and suggested duration. “Kalau besoknya?” uses the last date discussed for up to 15 minutes while the panel stays open.
+
+For one meeting, add “ingatkan aku jam 1” to keep the reminder at 13.00 when moving an afternoon meeting, or “ingatkan aku 10 menit sebelumnya” to follow its start time. Each new draft defaults to five minutes before the start. Select **Simpan di kalender** to check for conflicts again and save the local event and its reminder. This creates no conferencing link or invitation.
+
+The island bell shows reminders while REVA is running with local calendar access. On resuming before the meeting starts, the bell can still show a missed reminder. Reminders expire at the start time. A meeting, its end and its reminder must share the same local date.
 
 “Cek biaya dan lihat pesanan” uses the open table and local orders. The amount check requires a single Biaya or Pengeluaran column in a complete table. Review the rows for subtotals and mixed currencies before using the result.
 

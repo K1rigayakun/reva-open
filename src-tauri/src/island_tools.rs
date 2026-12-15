@@ -401,7 +401,15 @@ pub async fn island_days(window: WebviewWindow) -> Result<Value, String> {
                     .chars()
                     .take(50)
                     .collect::<String>();
-                Some(serde_json::json!({"id":row.get("id")?,"day":day,"text":title}))
+                let reminder = row
+                    .get("link")
+                    .and_then(Value::as_str)
+                    .filter(|link| link.starts_with("REVA:reminder:v1:"))
+                    .unwrap_or_default();
+                Some(serde_json::json!({
+                    "id":row.get("id")?,"day":day,"text":title,
+                    "reminder":reminder,"pinned":row.get("pinned")
+                }))
             })
             .collect::<Vec<_>>();
         Ok(Value::Array(records))

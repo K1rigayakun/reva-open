@@ -1,11 +1,12 @@
 import { agendaRequest, agendaRows, clock, interval, shiftDay } from './agenda';
 import { decode, next, time } from './orders';
 import { numeric, summarize } from './document';
-import { problem, tool, type Doc, type Note } from './tools';
+import { dayKey, problem, tool, type Doc, type Note } from './tools';
 
 export type Step = {
   title:string;
-  state:'Diperiksa'|'Draf'|'Ditahan'|'Perlu data'|'Gagal';
+  state:'Diperiksa'|'Draf'|'Ditahan'|'Perlu data'|'Gagal'|'Tersimpan'|'Dibatalkan';
+  draft?:{day:string;start:number;end:number|null;remind:number;fixed:boolean;kind:string;topic:string};
   detail:string;
 };
 type Focus={day:Date|null;at:number};
@@ -98,7 +99,11 @@ function calendar(p:string,day:Date,notes:Note[],now:Date):Step{
   const unavailable=rows.some(r=>!r.timing?.end);
   const check=hits.length?'Bentrok dengan '+hits.map(r=>r.title.slice(0,85)).slice(0,3).join(', ')+'.'
     :!end?'Sebutkan durasi untuk memeriksa seluruh rentang.':unavailable?'Ada agenda tanpa jam lengkap. Waktu luang belum pasti.':'Tidak bentrok di kalender lokal.';
-  return {title:kind+' · '+title,state:'Draf',detail:clock(start)+(end?'–'+clock(end):'')+' · Usulan pengingat '+clock(remind)+'.\n'+check+'\nRapat dan pengingat belum dibuat.'};
+  const spec=p.match(/\b(?:ingatkan|pengingat)\b(.*)$/)?.[1];
+  const fixed=spec!==undefined&&!/\b(?:menit|jam)\s+sebelum/.test(spec);
+  const topic=p.match(/\b(?:bahas|membahas|tentang|topik|berjudul|dengan)\s+(.+?)(?=,|;|\s+(?:besok|lusa|hari ini|jam|pukul|selama|ingatkan|pengingat|tanggal)\b|$)/)?.[1]?.trim().slice(0,180)||'';
+  return {title:kind,state:'Draf',draft:{day:dayKey(day),start,end,remind,fixed,kind,topic},
+    detail:clock(start)+(end?'–'+clock(end):'')+' · Usulan pengingat '+clock(remind)+'.\n'+check+'\nRapat dan pengingat belum dibuat.'};
 }
 
 export async function inspectSteps(parts:string[],doc:Doc|null,focus:Focus|null,now:Date){
@@ -117,7 +122,9 @@ export async function inspectSteps(parts:string[],doc:Doc|null,focus:Focus|null,
         const chosen=dateFor(p,meeting.test(p)||nextDay.test(p)||p.endsWith('besoknya')?reference:null,now);
         if(!chosen){steps.push(need('Jadwal','Sebutkan hari atau tanggal yang dimaksud.'));continue}
         notes??=await tool<Note[]>('list');
-        steps.push(calendar(p,chosen,notes,now));day=chosen;
+        const step=calendar(p,chosen,notes,now);
+        if(forbidden.some(f=>/\b(?:di)?(?:simpan|ubah|buat|tambah|jadwalkan)\w*/.test(f)))delete step.draft;
+        steps.push(step);day=chosen;
       }else if(orderRead.test(p)){
         const active=decode(await tool<Note[]>('list',{scope:'order'})).filter(r=>!r.order.contacted.trim()||!r.order.receipt.trim());
         active.sort((a,b)=>(next(a.order)||'~').localeCompare(next(b.order)||'~'));

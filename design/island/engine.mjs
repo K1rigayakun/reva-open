@@ -562,8 +562,21 @@ function pin(){
 }
 const notices=[];
 let brief=null,unseen=false,briefUnread=false;
+let upcoming=[],alarmUnread=false;
+function alarms(items,fresh,quiet){
+ if(!upcoming.length&&!items.length)return;
+ upcoming=items;
+ alarmUnread=items.length>0&&(alarmUnread||fresh);
+ if(state==='alerts')show('alerts');
+ else{
+  updateBadge();
+  if(fresh&&!quiet&&!settingsOpen&&!presenting&&!covered&&!playing&&['idle','wide'].includes(state)){
+    respond(items[0].message)
+  }
+ }
+}
 function updateBadge(){
- face?.n.querySelector('.alerts')?.classList.toggle('unread',unseen||briefUnread)
+ face?.n.querySelector('.alerts')?.classList.toggle('unread',unseen||briefUnread||alarmUnread)
 }
 function daily(entry,unread){
  if(!brief&&!entry)return;
@@ -580,11 +593,12 @@ function notify(message){
 }
 function alerts(){
  primary('idle');
- unseen=briefUnread=false;
+ unseen=briefUnread=alarmUnread=false;
  if(brief)localStorage.setItem('reva.routine.seen',brief.id);
  const summary=brief?'<button type="button" data-to="today" class="daily"><b>'+escape(brief.heading)+'</b><span>'+escape(brief.summary)+'</span></button>':'';
- const contents=summary+notices.map(msg=>'<p>'+escape(msg)+'</p>').join('');
- pane('alerts',86,Math.min(308,(brief?196:112)+Math.max(0,notices.length-(brief?0:1))*46),
+ const reminders=upcoming.map(item=>'<button type="button" data-to="today" class="daily"><b>'+escape(item.message)+'</b></button>').join('');
+ const contents=reminders+summary+notices.map(msg=>'<p>'+escape(msg)+'</p>').join('');
+ pane('alerts',86,Math.min(308,(brief?196:112)+upcoming.length*52+Math.max(0,notices.length-(brief?0:1))*46),
   '<div class="notices"><h2>Notifikasi</h2>'+(contents||'<p>Belum ada notifikasi dari REVA.</p>')+'</div>',390)
 }
 
@@ -845,5 +859,5 @@ const events={
  }
 };
 const minute=setInterval(()=>{const clock=shell.querySelector('.clock');if(clock&&clock.textContent!==timeString())clock.textContent=timeString()},15000);
-return {events,daily,dispose(){clearTimeout(flying);stop.abort();cancelTransition();clearTimeout(hitTimer);clearTimeout(coverageTimer);host.destroy();clearInterval(minute);clearTimeout(timer);clearTimeout(foldTimer);clearTimeout(replyTimer);cancelAnimationFrame(raf);face?.tl.cancel()}}
+return {events,daily,alarms,dispose(){clearTimeout(flying);stop.abort();cancelTransition();clearTimeout(hitTimer);clearTimeout(coverageTimer);host.destroy();clearInterval(minute);clearTimeout(timer);clearTimeout(foldTimer);clearTimeout(replyTimer);cancelAnimationFrame(raf);face?.tl.cancel()}}
 }

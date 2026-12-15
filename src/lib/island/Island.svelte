@@ -7,7 +7,7 @@
   let root: HTMLDivElement;
   onMount(() => {
     const surface=mountIsland(root);
-    const stopRoutine=runRoutine(surface.daily);
+    const stopRoutine=runRoutine(surface.daily,surface.alarms);
     const subscriptions=Object.entries(surface.events).map(([name,handle]) => listen(name,event=>handle(event.payload)));
     return () => { stopRoutine(); surface.dispose(); for(const task of subscriptions)void task.then(off=>off()); };
   });
