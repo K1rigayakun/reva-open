@@ -7,8 +7,8 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 HEADER=re.compile(
-    r"^\[?(\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}),?\s+(\d{1,2})[:.](\d{2})(?:[:.]\d\d)?\s*(AM|PM)?\]?"
-    r"\s+(?:[-–]\s+)?([^:\n]{1,100}):\s?(.*)$",re.I)
+    r"^\[?(\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}),?\s+(\d{1,2})[:.](\d{2})(?:[:.](?P<seconds>\d\d))?\s*(?P<period>AM|PM)?\]?"
+    r"\s+(?:[-–]\s+)?(?P<sender>[^:\n]{1,100}):\s?(?P<body>.*)$",re.I)
 
 
 def chat_time(match):
@@ -16,10 +16,11 @@ def chat_time(match):
     if month>12 and day<=12:
         day,month=month,day
     hour=int(match[2])
-    if match[4]:
-        hour=hour%12+(12 if match[4].upper()=="PM" else 0)
+    if match["period"]:
+        hour=hour%12+(12 if match["period"].upper()=="PM" else 0)
     try:
-        return datetime(year+(2000 if year<100 else 0),month,day,hour,int(match[3])).isoformat()
+        return datetime(year+(2000 if year<100 else 0),month,day,hour,int(match[3]),
+                        int(match["seconds"] or 0)).isoformat()
     except ValueError:
         return ""
 
@@ -31,7 +32,7 @@ def chats(raw,name):
         matched=HEADER.match(clean)
         if matched:
             messages.append({"source":"WhatsApp","origin":name,"subject":"","time":chat_time(matched),
-                             "from":matched[5].strip(),"to":"","body":matched[6][:3200],"attachments":[]})
+                             "from":matched["sender"].strip(),"to":"","body":matched["body"][:3200],"attachments":[]})
         elif messages and len(messages[-1]["body"])<3200:
             messages[-1]["body"]=(messages[-1]["body"]+"\n"+clean)[:3200]
     return messages[-300:]

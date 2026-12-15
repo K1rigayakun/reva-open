@@ -62,10 +62,11 @@ export function sincePrompt(prompt:string){
 }
 
 function category(line:string):Category{
-  if(/\b(?:tidak setuju|kurang setuju|menolak|sanggah|keberatan|berbeda pendapat|disagree)\b/i.test(line))return 'difference';
-  if(/\b(?:diundur|dimajukan|reschedule|dijadwalkan ulang|dipindah|digeser|jadwal berubah|dibatalkan|ditunda|ganti jadwal)\b/i.test(line))return 'change';
+  if(/\b(?:tidak setuju|kurang setuju|tidak sepakat|menolak|ditolak|sanggah|keberatan|berbeda pendapat|disagree)\b/i.test(line))return 'difference';
   if(/\b(?:mohon|tolong|harus|ditunggu|butuh konfirmasi|perlu konfirmasi|minta|harap|bantu|please|need your|jangan lupa)\b/i.test(line))return 'task';
   if(/\?|\b(?:apakah|bagaimana|gimana|berapa|kapan|bolehkah|bisakah|adakah|siapa)\b/i.test(line))return 'question';
+  if(/\b(?:belum|tidak|batal|jangan|tanpa)\s+(?:jadi\s+)?(?:disetujui|disepakati|diputuskan|dikonfirmasi|diundur|dimajukan|ditunda|dipindah|digeser|dibatalkan|sepakat|setuju)\b/i.test(line))return 'update';
+  if(/\b(?:diundur|dimajukan|reschedule|dijadwalkan ulang|dipindah|digeser|jadwal berubah|dibatalkan|ditunda|ganti jadwal)\b/i.test(line))return 'change';
   if(/\b(?:setuju|disetujui|disepakati|sepakat|diputuskan|keputusannya|dikonfirmasi|approved|confirmed)\b/i.test(line))return 'decision';
   return 'update';
 }
@@ -73,15 +74,23 @@ function category(line:string):Category{
 function extract(body:string){
   // Do not use quoted replies as new requests from the current sender.
   const fresh=body.split(/^(?:On .{1,300} wrote:|Pada .{1,300} menulis:|[- ]+Original Message[- ]+)\s*$/im,1)[0]
-    .replace(/^>.*$/gm,'').trim();
-  const lines=fresh.split(/\n+|(?<=[?!.])\s+/).map(line=>line.trim()).filter(Boolean);
+    .replace(/^[ \t]*>.*$/gm,'').trim();
+  const lines=fresh.split(/\n+|(?<=[?!;.])\s+/).map(line=>line.trim()).filter(Boolean);
   const items=lines.map(line=>({line,kind:category(line)}));
   const due=lines.find(line=>/\b(?:maksimal|paling lambat|batas|tenggat|deadline|sebelum|besok|hari ini|lusa|jatuh tempo|pukul|jam|due by)\b|\b\d{1,2}[:.]\d{2}\s*(?:wib|wita|wit)\b/i.test(line))||'';
   const selected=items.find(t=>t.kind==='task'||t.kind==='question')
     ||items.find(t=>t.kind!=='update')||items[0];
   const kind=selected?.kind||'update';
   const preview=shorten(selected?.line||due||'');
-  return {kind,preview,due:shorten(due),asks:kind==='question'||kind==='task',
+  const requests=items.filter(t=>t.kind==='question'||t.kind==='task');
+  const highlights=new Map<Category,string>();
+  for(const {line,kind} of items){
+    if(kind==='update')continue;
+    const previous=highlights.get(kind);
+    highlights.set(kind,shorten(previous?previous+' '+line:line));
+  }
+  return {kind,preview,due:shorten(due),asks:requests.length>0,
+    requestText:requests.map(t=>t.line).join('\n'),highlights,
     urgent:/\b(?:mendesak|darurat|urgent|hari ini|segera|asap)\b/i.test(fresh)};
 }
 
@@ -162,12 +171,20 @@ export function summarizeInbox(rows:Message[],filters:InboxFilters){
     if(!m.asks)return false;
     if(m.source==='Email')return !!owner.email&&m.recipients.length===1&&m.recipients[0]===owner.email;
     if(!owner.whatsapp)return false;
-    const body=' '+normalized(m.body).replace(/[^\p{L}\p{N}]+/gu,' ')+' ';
+    const body=' '+normalized(m.requestText).replace(/[^\p{L}\p{N}]+/gu,' ')+' ';
     const name=normalized(owner.whatsapp).replace(/[^\p{L}\p{N}]+/gu,' ').trim();
     return name.length>1&&body.includes(' '+name+' ');
   }).map(m=>m.index));
   const ranking=(m:Message)=>(priority&&m.priorityId===priority?32:0)+(assigned.has(m.index)?16:0)+(m.urgent?8:0)+(m.asks?4:0)+(m.due?2:0)+(m.kind!=='update'?1:0);
-  const digest=[...incoming].sort((a,b)=>ranking(b)-ranking(a));
+  // Keep counts, waiting state and drafts on the original message. Only the digest
+  // can show the same source in more than one section.
+  const digest=[...incoming].sort((a,b)=>ranking(b)-ranking(a)).flatMap(m=>{
+    if(!m.highlights.size)return [m];
+    const entries=[...m.highlights];
+    const separateDue=m.due&&!entries.some(([,text])=>text.includes(m.due));
+    return entries.map(([kind,preview])=>({...m,kind,preview,
+      due:separateDue&&kind===m.kind?m.due:''}));
+  });
   const waiting:{mail:Message;status:WaitKind;reason:string}[]=[];
   const threads=new Map<string,Message[]>();
   // Use the full thread for reply detection, even when a filter hides the answer.
