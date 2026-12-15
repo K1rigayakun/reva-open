@@ -52,15 +52,15 @@ export function numeric(value=''){
   return Number(v);
 }
 
-type Details={readAt?:number;pageCount?:number;slideCount?:number;sheetCount?:number;blankPages?:number[]};
+type Details={readAt?:number;pageCount?:number;pagesScanned?:number;pageLines?:[number,number][];slideCount?:number;sheetCount?:number;blankPages?:number[]};
 export function docInfo(doc:Doc):Details{
   return (doc as Doc & { details?:Details }).details||{};
 }
 
 export function coverage(doc:Doc){
   const info=docInfo(doc);
-  if(info.pageCount)return info.pageCount+' halaman PDF';
-  if(info.slideCount)return info.slideCount+' slide';
+  if(info.pageCount)return (info.pagesScanned!==undefined&&info.pagesScanned<info.pageCount?info.pagesScanned+' dari ':'')+info.pageCount+' halaman PDF';
+  if(info.slideCount)return (info.slideCount>60?'60 dari ':'')+info.slideCount+' slide';
   if(info.sheetCount)return '1 dari '+info.sheetCount+' lembar · '+doc.rows.length+' baris';
   return doc.rows.length?doc.rows.length+' baris termasuk judul':doc.text.length+' karakter';
 }
@@ -107,11 +107,17 @@ export function series(rows:string[][],prompt:string,items=filterRows(rows),colu
 }
 
 export function textLines(doc:Doc){
+  const details=docInfo(doc);
+  const starts=new Map(details.pageLines);
   let page='';
   return doc.text.split(/\r?\n/).map((s,i)=>{
-    const heading=s.match(/^(Hal\.|Slide) (\d+) · /);
-    if(heading)page=heading[1]+' '+heading[2];
-    const line=s.slice(heading?.[0].length||0).trim();
+    // Only the reader knows the PDF boundaries. A heading copied into a page
+    // or typed in a plain text file must not change subsequent citations.
+    const pdf=starts.get(i+1);
+    const heading=pdf?'Hal. '+pdf:details.slideCount?'Slide '+(i+1):'';
+    const prefix=heading+' · ';
+    if(heading)page=heading;
+    const line=(heading&&s.startsWith(prefix)?s.slice(prefix.length):s).trim();
     return {line,source:page||'Baris '+(i+1),number:i+1};
   }).filter(item=>item.line);
 }
@@ -129,19 +135,37 @@ export function summarize(doc:Doc,prompt:string,items=filterRows(doc.rows)){
   }
   const lines=doc.text?textLines(doc)
     .filter(item=>!section||item.source==='Hal. '+section||item.source==='Slide '+section)
-    .flatMap(({line,source})=>line.split(/(?<=[.!?])\s+(?=[A-Z\d])/u).map(sentence=>({line:sentence,source})))
-    :items.map(({cells,line})=>({source:'Baris '+line,line:cells.join(' · ')}));
+    .flatMap(({line,source})=>line.split(/(?<!\b(?:Hal|Rp|No)\.)(?<=[.!?])\s+(?=[A-Z\d])/iu).map(sentence=>({line:sentence,source})))
+    :section?[]:items.map(({cells,line})=>({
+      source:'A'+line+(cells.length>1?':'+colName(cells.length-1)+line:''),
+      line:cells.flatMap((value,i)=>value.trim()?[(doc.rows[0]?.[i]||colName(i))+' '+value]:[]).join(' · ')
+    }));
   const terms=(s:string)=>s.toLowerCase().match(/\p{L}{4,}/gu)||[];
   const freq=new Map<string,number>();
   const query=new Set(terms(prompt));
   for(const {line} of lines)for(const term of new Set(terms(line)))freq.set(term,(freq.get(term)||0)+1);
   const ranked=lines.map(({line,source},i)=>{
     const critical=/\b(wajib|harus|jatuh tempo|batas|paling lambat|tenggat|disetujui|keputusan|denda|deadline|pasal|total|rp\.?\s*\d|persetujuan)/i.test(line);
+    const decision=/\b(?:butuh|menunggu|perlu|memerlukan|mohon)\s+(?:keputusan|persetujuan|konfirmasi)\b/i.test(line);
+    const deadline=/\b(?:sebelum|jatuh tempo|paling lambat|tenggat|batas akhir|deadline)\b/i.test(line);
+    const amount=/\b(?:total|harga|biaya)\b.*\d|\brp\.?\s*\d/i.test(line);
     const score=(i===0?1:0)+(critical?4:0)+terms(line).reduce((n,t)=>n+(query.has(t)?5:0)+Math.log(freq.get(t)||1),0)/Math.sqrt(Math.max(1,line.length));
-    return {line,source,i,score};
+    return {line,source,i,score,decision,deadline,amount};
   });
   const limit=/lengkap|detail|rinci/i.test(prompt)?10:/singkat|bos/i.test(prompt)?3:6;
-  notes.push(...ranked.sort((a,b)=>b.score-a.score).slice(0,Math.max(1,limit-notes.length)).sort((a,b)=>a.i-b.i)
+  ranked.sort((a,b)=>b.score-a.score);
+  const selected=new Set<typeof ranked[number]>();
+  if(!data?.points.length){
+    for(const flag of ['decision','deadline','amount'] as const){
+      const match=ranked.find(item=>item[flag]);
+      if(match)selected.add(match);
+    }
+  }
+  for(const item of ranked){
+    if(selected.size>=limit-notes.length)break;
+    selected.add(item);
+  }
+  notes.push(...[...selected].sort((a,b)=>a.i-b.i)
     .map(({line,source})=>source+' · '+(line.length>380?line.slice(0,377)+'…':line)));
   return notes;
 }

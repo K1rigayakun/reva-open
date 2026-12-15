@@ -1,5 +1,5 @@
 import type { Doc } from './tools';
-import { colName, docInfo, numeric, series, textLines, type Row } from './document';
+import { colName, coverage, docInfo, numeric, series, textLines, type Row } from './document';
 
 const fmt=new Intl.NumberFormat('id-ID',{maximumFractionDigits:3});
 export const amount=(v:number)=>Number.isFinite(v)?fmt.format(v):'—';
@@ -332,18 +332,54 @@ export function compareFiles(left:Doc,right:Doc,prompt:string):Report{
   ] as const){
     if(a!==undefined||b!==undefined)record(label,String(a??''),String(b??''));
   }
+  const a=textLines(left),b=textLines(right);
+  const attachments=(lines:typeof a)=>lines.filter(t=>/^(?:lampiran|annex|appendix)(?:\s+[\dA-Z.-]+)?\s*(?:[.:\-–]|$)/i.test(t.line))
+    .map(t=>t.source+' · '+t.line.slice(0,100)).join(', ');
+  record('Judul lampiran',attachments(a),attachments(b));
   const first=left.rows,second=right.rows;
   for(let i=0;i<Math.max(first.length,second.length);i++){
     const x=first[i]||[],y=second[i]||[];
     for(let j=0;j<Math.max(x.length,y.length);j++)record(colName(j)+(i+1),x[j]||'',y[j]||'');
   }
-  const a=textLines(left),b=textLines(right);
-  for(let i=0;i<Math.max(a.length,b.length);i++){
-    record([a[i]?.source,b[i]?.source].filter(Boolean).filter((v,k,all)=>all.indexOf(v)===k).join(' → '),a[i]?.line||'',b[i]?.line||'');
+  // Remove equal lines first, including moved and repeated ones. Pair numbers
+  // only when both sides have exactly one remaining line for that wording.
+  const exact=new Map<string,number[]>(),used=new Set<number>();
+  for(let i=b.length-1;i>=0;i--){
+    const indices=exact.get(b[i].line)??[];
+    indices.push(i);exact.set(b[i].line,indices);
   }
-  return {title,summary:different+' perbedaan pada cakupan, posisi sel dan baris terbaca.'+(different>results.length?' Menampilkan 160 pertama.':''),
+  const unmatched=a.filter(({line})=>{
+    const index=exact.get(line)?.pop();
+    if(index===undefined)return true;
+    used.add(index);return false;
+  });
+  const pattern=(s:string)=>s.replace(/\d+(?:[.,]\d+)*/g,'#');
+  const unique=(lines:typeof a,exclude?:Set<number>)=>{
+    const indexed=new Map<string,number>();
+    lines.forEach(({line},i)=>{
+      if(exclude?.has(i)||!/\p{L}/u.test(line)||!/\d/.test(line))return;
+      const k=pattern(line);
+      indexed.set(k,indexed.has(k)?-1:i);
+    });
+    return indexed;
+  };
+  const oldIndex=unique(unmatched),newIndex=unique(b,used);
+  for(const prev of unmatched){
+    const k=pattern(prev.line);
+    const index=oldIndex.get(k)===-1?undefined:newIndex.get(k);
+    if(index===undefined||index<0){record(prev.source,prev.line,'');continue}
+    const next=b[index];
+    used.add(index);
+    record(prev.source===next.source?prev.source:prev.source+' → '+next.source,prev.line,next.line);
+  }
+  b.forEach((next,i)=>{if(!used.has(i))record(next.source,'',next.line)});
+  const scope=(doc:Doc)=>{
+    const at=docInfo(doc).readAt;
+    return doc.name+' · '+coverage(doc)+(at?' · dibuka '+new Date(at).toLocaleString('id-ID',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'');
+  };
+  return {title,summary:different+' perbedaan pada cakupan, posisi sel dan isi terbaca.'+(different>results.length?' Menampilkan 160 pertama.':'')+' '+scope(left)+' / '+scope(right)+'.',
     headers:['Sumber',left.name,right.name],results,
-    notice:(left.truncated||right.truncated?'Ada bagian yang terpotong. ':'')+'Periksa urutan baris, lampiran dan tata letak pada dokumen asli.'};
+    notice:(left.truncated||right.truncated?'Ada bagian yang terpotong. ':'')+'Teks sama yang berpindah dilewati. Periksa urutan, berkas lampiran dan tata letak pada aslinya.'};
 }
 
 export function previewEdit(doc:Doc,prompt:string){

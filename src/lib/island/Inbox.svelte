@@ -29,6 +29,13 @@
   const active=$derived(view&&view.prompt===prompt?view:requestedView(prompt));
   const current=$derived(view?.prompt===prompt&&view.index!==undefined?rows[view.index]:undefined);
   const data=$derived(summarizeInbox(rows,{channel:active.channel,query,since,priority,onlyPriority,owner,link,origin:active.channel==='WhatsApp'?origin:''}));
+  function words(text:string){return text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()}
+  function assignedExcerpt(mail:Message){
+    if(!data.assigned.has(mail.index))return false;
+    if(mail.source==='Email')return true;
+    const name=words(owner.whatsapp);
+    return (mail.kind==='task'||mail.kind==='question')&&name.length>1&&(' '+words(mail.preview)+' ').includes(' '+name+' ');
+  }
   const counts=$derived({digest:data.incoming.length,waiting:data.waiting.length,originals:data.visible.length});
   const fields=$derived(sections.map(kind=>({kind,items:data.digest.filter(m=>m.kind===kind)})).filter(section=>section.items.length)
     .sort((a,b)=>data.digest.indexOf(a.items[0])-data.digest.indexOf(b.items[0])));
@@ -118,7 +125,7 @@
     </span>
     {#if mail.subject}<span class="subject truncate">{mail.subject}</span>
     {:else if mail.source==='WhatsApp'&&participants.chats.size>1}<small class="truncate">{mail.origin}</small>{/if}
-    {#if data.assigned.has(mail.index)}<small class="assigned">{mail.source==='Email'?'Ditujukan kepadamu':'Namamu disebut'}</small>{/if}
+    {#if assignedExcerpt(mail)}<small class="assigned">{mail.source==='Email'?'Ditujukan kepadamu':'Namamu disebut'}</small>{/if}
     <span class="excerpt">{mail.preview||(mail.attachments.length?'Pesan dengan lampiran':'Tanpa isi teks')}</span>
     {#if mail.due&&mail.due!==mail.preview}<span class="deadline">{mail.due}</span>{/if}
     {#if mail.attachments.length}<small>{mail.attachments.length} lampiran</small>{/if}

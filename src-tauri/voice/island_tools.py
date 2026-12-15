@@ -215,7 +215,7 @@ def read_document(file):
                 names = sorted((n for n in archive.namelist() if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)),
                                key=lambda n:int(re.search(r"\d+", n)[0]))
                 details["slideCount"] = len(names)
-                text = "\n".join("Slide "+str(i)+" · "+" ".join(t.text or "" for t in
+                text = "\n".join("Slide "+str(i)+" · "+" ".join((t.text or "").replace("\n", " ").replace("\r", " ") for t in
                     ElementTree.fromstring(archive.read(n)).iterfind(".//{*}t")) for i,n in enumerate(names[:60],1))
                 source, clipped = "Teks slide", len(names)>60
             else:
@@ -244,13 +244,18 @@ def read_document(file):
         chunks = []
         details["pageCount"] = len(pdf.pages)
         details["blankPages"] = []
+        details["pageLines"] = []
+        next_line = 1
         for page in pdf.pages[:40]:
-            body = page.extract_text() or ""
+            details["pagesScanned"] = page.page_number+1
+            body = (page.extract_text() or "").replace("\r\n", "\n").replace("\r", "\n")
             if body.strip():
+                details["pageLines"].append([next_line, page.page_number+1])
+                next_line += body.count("\n")+1
                 chunks.append("Hal. "+str(page.page_number+1)+" · "+body)
             else:
                 details["blankPages"].append(page.page_number+1)
-            if sum(map(len,chunks))>LIMIT:
+            if sum(map(len,chunks))+len(chunks)-1>LIMIT:
                 break
         text, clipped = "\n".join(chunks),len(pdf.pages)>40
     elif ext in {".csv",".tsv",".txt",".md"}:

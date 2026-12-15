@@ -37,12 +37,13 @@
   let searchName=$state(''), agendaPrompt=$state(''), localPrompt=$state(''), inboxPrompt=$state('');
   let report=$state<Step[]>([]);
   let focus:{day:Date|null;at:number}|null=null;
+  let searchFormat:Format='text';
   async function selectMatch(id:number){
     if(pending)return;
     pending=true;error=undefined;
     try{
       doc=await tool<Doc>('match',{match:id});
-      matches=null;reference=null;format=documentFormat(last);
+      matches=null;reference=null;format=searchFormat;
     }catch(e){feature=32;error=e;retry=()=>void selectMatch(id)}
     finally{pending=false}
   }
@@ -199,10 +200,19 @@
         page='ask';answer='Belum ada yang dikirim atau diubah. Hubungkan akun dan periksa penerima serta isinya dahulu.';return;
       }
     }
-    const search=!internet&&text.match(/\b(?:cari(?:kan|in)?|temukan|buka(?:kan)?|tampilkan|ringkas|rangkum)\s+(?:saya\s+|aku\s+)?(?:file|dokumen|berkas|folder)\s+(?:(?:bernama|namanya|judulnya|dengan nama|yang namanya)\s+)?(.+)$/i);
-    const query=search&&search[1].replace(/\s+(?:di laptop|di komputer|di folder|yang tadi|terbaru|terakhir)(?: ini)?[.?!]*$/i,'').replace(/^[ "'“]+|[ "'.”?!]+$/g,'');
-    if(query&&!/^(?:tadi|ini|itu|baru|lain|yang tadi|lainnya|tersebut|berbeda|terbaru|terakhir)$/i.test(query)){
-      last=text;format='text';await find(query,/\bdi folder\b/.test(q));return;
+    const search=internet?null:text.match(/\b(cari(?:kan|in)?|temukan|buka(?:kan)?|tampilkan|lihat|ringkas(?:kan)?|rangkum(?:kan)?)\s+(?:saya\s+|aku\s+)?(file|dokumen|berkas|folder)\s+(?:(bernama|namanya|judulnya|dengan nama|yang namanya)\s+)?(.+)$/i);
+    const targetName=search?.[4].trim()||'';
+    const quoted=targetName.match(/^["“]([^"”]+)["”]|^'([^']+)'/);
+    const explicit=!!search?.[3]||!!quoted;
+    // Resolve references before stripping formatting instructions or clearing the active document.
+    const currentDoc=search?.[2].toLowerCase()!=='folder'&&!explicit&&
+      /^(?:yang\s+)?(?:tadi|ini|itu|tersebut)(?=$|[.!?]+$|[,\s])/i.test(targetName);
+    const query=(quoted?.[1]||quoted?.[2]||targetName
+      .replace(/\s+(?:untuk (?:bos|atasan|direktur)|secara (?:lengkap|rinci|detail|singkat)|dalam bentuk (?:tabel|grafik|teks)|halaman \d+)[.?!]*$/i,'')
+      .replace(/\s+(?:di laptop|di komputer|di folder|yang tadi|terbaru|terakhir)(?: ini)?[.?!]*$/i,'')).replace(/^[ "'“]+|[ "'.”?!]+$/g,'');
+    if(search&&query&&!currentDoc&&(explicit||!/^(?:baru|lain|lainnya|berbeda|terbaru|terakhir)$/i.test(query))){
+      last=text;searchFormat=/^(?:rangkum|ringkas)/i.test(search[1])?'summary':documentFormat(text);
+      await find(query,/\bdi folder\b/.test(q));return;
     }
     const compare=compareDocument(q);
     const isDocument=!internet&&(/dokumen|berkas|\bfile\b|excel|xlsx|\bpdf\b|grafik|visualisasi|diagram|pie chart|tabel|\.csv|\.docx|\.pptx|\.txt|ringkas (ini|yang tadi|saja)|rangkum (ini|yang tadi|saja)|tampilkan isinya|poin penting|spreadsheet/.test(q)
@@ -213,11 +223,13 @@
     page='ask';pending=true;
     try{
       if(isDocument){
+        const chooseNew=/\b(?:pilih|ganti|buka) (?:dokumen|file|berkas)\b|\b(?:dokumen|file|berkas) (?:lain|baru|berbeda)\b/.test(q)
+          &&documentFormat(q)!=='edit';
+        const browse=/^(?:tolong )?(buka|cari)\w* (?:file|dokumen|berkas)/.test(q)&&!/\b(?:tadi|itu|ini)\b/.test(q);
         if(compare){
           if(!doc)doc=await tool<Doc>('choose');
           reference=await tool<Doc>('choose');
-        }else
-        if(!doc||/\b(?:pilih|ganti|buka) (?:dokumen|file|berkas)\b|\b(?:dokumen|file|berkas) (?:lain|baru|berbeda)\b/.test(q)&&documentFormat(q)!=='edit'||/^(?:tolong )?(buka|cari)\w* (?:file|dokumen|berkas)/.test(q)&&!/tadi|itu|ini/.test(q)){
+        }else if(!doc||(!currentDoc&&(chooseNew||browse))){
           const selected=await tool<Doc>('choose');
           doc=selected;reference=null;
         }
