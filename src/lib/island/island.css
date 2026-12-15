@@ -29,7 +29,7 @@ h2,p,small,h3{margin:0}h2{font-size:18px;letter-spacing:-.32px;font-weight:580;l
 
 :root{color-scheme:light}
 
-[data-look=glass] .glass{background:linear-gradient(155deg,#a9b7ca78,#31394f98 74%);border:1px solid #ffffff9c;box-shadow:inset 0 1px 3px #ffffff2b,0 5px 14px -6px #2830544f,0 1px 2px #20243e30}
+[data-look=glass] .glass{background:var(--reva-glass),#23232824;border:1px solid #ffffff9c;box-shadow:var(--reva-bevel),0 5px 12px -4px #14141a38}
 .glass{font-family:'Segoe UI Variable','Segoe UI',sans-serif;letter-spacing:-.1px;gap:12px}
 .main{white-space:nowrap}.main .act{font-weight:490;font-size:16px;color:#fafaff}
 .main .brand{letter-spacing:.6px;font-weight:600}.main time{font-variant-numeric:tabular-nums}
@@ -129,13 +129,16 @@ h2,p,small,h3{margin:0}h2{font-size:18px;letter-spacing:-.32px;font-weight:580;l
  .stream i{animation:flow 1.65s ease-in-out infinite}
  @keyframes flow{0%,100%{transform:rotate(-9deg) scaleY(.26)}35%{transform:rotate(12deg) scale(.94,.9)}70%{transform:rotate(-7deg) scale(.85,.54)}}
 }
-#scene[data-look=glass] :is(.gear,.gear .orb,.pane,.iconchip,.calendar){
- background:radial-gradient(100% 80% at 24% -36%,#f7fcffaa,transparent 76%),linear-gradient(155deg,#778cae82,#24334d99 66%,#35405b82);
- border-color:#daefffb0;
- box-shadow:inset 0 1px 1px #fffe,inset 2px 3px 6px #c1eaff42,inset -1px -2px 3px #e9edff69,0 5px 12px -5px #101d3b55
+#scene[data-look=glass] :is(.gear,.pane,.iconchip,.calendar,.notices){
+ background:var(--reva-glass),linear-gradient(#29293126,#1c1c212f);
+ border-color:#ffffffdc #ffffff57 #f1ffffb5 #ffffff7a;
+ box-shadow:var(--reva-bevel),0 0 0 .65px #14141b38,0 5px 12px -4px #11111942;
 }
-#scene[data-look=glass] .face button{filter:drop-shadow(0 1px 2px #182547aa)}
-#scene[data-look=glass] :is(.face,.gear,.pane,.iconchip){text-shadow:0 1px 2px #061224ed,0 0 6px #061224bc}
+#scene[data-look=glass] .gear .orb{background:transparent;box-shadow:none;border-color:transparent}
+#scene[data-look=glass] :is(.pane,.calendar,.notices){background:var(--reva-panel);backdrop-filter:var(--reva-frost)}
+#scene[data-look=glass] :is(.face,.glass,.glass button){text-shadow:var(--reva-legibility)}
+#scene[data-look=glass] .glass svg{filter:drop-shadow(0 1px 1px #000a)}
+#scene[data-look=glass] .strip:before{box-shadow:0 1px 2px #0004}
 .response{overflow:hidden;text-overflow:ellipsis}
 #scene.armed .face .mark{color:#f8b069}
 .task-list{scrollbar-width:thin;scrollbar-color:#ffffff55 transparent}

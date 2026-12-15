@@ -404,7 +404,18 @@
   .looks button[aria-pressed=true]{border-color:color-mix(in srgb,var(--reva-accent,#d7b7ff) 68%,transparent);background:color-mix(in srgb,var(--reva-accent,#d7b7ff) 16%,transparent);color:var(--reva-accent,#efdfff)}
   .sample{height:28px;display:grid;place-items:center;width:92px;border:1px solid #ffffff80;box-shadow:inset 0 2px 5px #fff3,0 4px 10px #0003;border-radius:18px}
   .sample i{width:22px;height:3px;border-radius:3px;background:#eee9ffb0}
-  .glass{background:linear-gradient(160deg,#81849199,#32333ec9 48%,#17191e9e)}
+  .sample.glass{position:relative;isolation:isolate;border-color:transparent;box-shadow:none}
+  .sample.glass::before{
+    content:'';position:absolute;inset:-7px -3px;z-index:-2;border-radius:12px;
+    background:linear-gradient(122deg,transparent 17%,#abe7ffd9 18%,#c7e5ff 36%,#ffe3bd 62%,transparent 63%);
+  }
+  .sample.glass::after{
+    content:'';position:absolute;inset:-1px;z-index:-1;border-radius:inherit;
+    border:1px solid #ffffffb8;background:var(--reva-glass,linear-gradient(155deg,#ffffff57,#ebeff51c));
+    backdrop-filter:blur(3px) saturate(120%);
+    box-shadow:inset 0 1px 2px #fffd,inset 0 -2px 3px #fff6,0 3px 6px #0002;
+  }
+  .sample.glass i{background:#fff;box-shadow:0 1px 2px #0004}
   .adaptive{background:linear-gradient(135deg,#624f88,#315575)}
   .fixed{background:var(--ink)}
   .palette{margin:-6px 5px 16px}

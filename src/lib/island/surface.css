@@ -13,4 +13,12 @@
 .surface :focus-visible{outline:2px solid var(--reva-accent,#d8bdff);outline-offset:-2px}
 .surface :is(p,article,span,div,td,th,li){user-select:text}
 .surface button *{user-select:none}
+html[data-material=glass] .surface{
+  border-color:#ffffff9c #ffffff4a #f2ffffa6 #ffffff64;
+  backdrop-filter:var(--reva-frost);
+  text-shadow:var(--reva-legibility);
+}
+html[data-material=glass] .surface :is(button,input,textarea,select){text-shadow:inherit}
+html[data-material=glass] .surface :is(button.accent,button[aria-pressed=true]){text-shadow:none}
+html[data-material=glass] .surface :is(input,textarea,select){border-color:#ffffff42}
 @media(prefers-reduced-motion:reduce){.surface{animation:none}}

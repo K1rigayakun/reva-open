@@ -10,15 +10,28 @@ export function applyTheme() {
   const fixed = localStorage.getItem('reva.tint') || '#352b50';
   const tone = mode === 'adaptive' ? sample || '#485364'
     : mode === 'fixed' && /^#[0-9a-f]{6}$/i.test(fixed) ? fixed : '';
+  root.dataset.material = tone ? (mode === 'adaptive' ? 'adaptive' : 'fixed') : 'glass';
+  // Keep the centre clear. Most of the light belongs at the curved rim.
+  root.style.setProperty('--reva-glass', [
+    'radial-gradient(78% 42% at 20% -23%,#ffffffc2,transparent 76%)',
+    'radial-gradient(68% 35% at 90% 118%,#e8fbff91,transparent 76%)',
+    'linear-gradient(145deg,#ffffff24,#e8eff809 36%,#2727320d 69%,#ffffff1f)'
+  ].join(','));
   if (tone) {
-    root.style.removeProperty('--reva-bevel');
+    for (const key of ['bevel','frost','legibility']) root.style.removeProperty('--reva-' + key);
     root.style.setProperty('--reva-base', tone);
     root.style.setProperty('--reva-accent', 'color-mix(in oklch, var(--reva-base) 32%, white)');
     root.style.setProperty('--reva-panel', 'linear-gradient(155deg,color-mix(in srgb,var(--reva-base),white 9%),var(--reva-base) 52%,color-mix(in srgb,var(--reva-base),black 24%))');
   } else {
     for (const key of ['base','accent']) root.style.removeProperty('--reva-' + key);
-    root.style.setProperty('--reva-panel', 'radial-gradient(85% 22% at 18% -12%,#f9fcff80,transparent),linear-gradient(150deg,#617089bd,#283348ce 45%,#1a263ac2)');
-    root.style.setProperty('--reva-bevel','inset 0 1px 1px #ffffffcc,inset 2px 4px 8px #a6ceff38,inset -2px -2px 4px #d5eaff55');
+    root.style.setProperty('--reva-panel','var(--reva-glass),linear-gradient(#25252a37,#19191c46)');
+    root.style.setProperty('--reva-frost','blur(9px) saturate(125%)');
+    root.style.setProperty('--reva-legibility','0 1px 2px #000b,0 0 5px #0008');
+    root.style.setProperty('--reva-bevel',[
+      'inset 0 1px 1px #ffffffde','inset 1px 1px 3px #ffffff7d',
+      'inset -1px -2px 3px #e5ffff91','inset 0 0 0 2px #15151d17',
+      'inset 0 4px 9px #2020281e','inset 0 -4px 9px #ffffff26'
+    ].join(','));
   }
 }
 

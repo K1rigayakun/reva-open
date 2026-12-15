@@ -455,18 +455,26 @@ function paint(time){
    if(k>0&&k<.9999)drop(p,k,box,x,y,body,shine,spots);
  }
  const color=ctx.createLinearGradient(0,box.y,0,box.y+Math.max(58,h));
- if(material==='glass'){color.addColorStop(0,'#fbfdff');color.addColorStop(.21,'#61708a');color.addColorStop(.51,'#47546c');color.addColorStop(.85,'#283953');color.addColorStop(1,'#c0e4ff')}
+ if(material==='glass'){
+   color.addColorStop(0,'#ffffffaa');
+   color.addColorStop(.075,'#f4fcff46');
+   color.addColorStop(.18,'#23252d21');
+   color.addColorStop(.5,'#20202719');
+   color.addColorStop(.82,'#28283225');
+   color.addColorStop(.96,'#ecffff66');
+   color.addColorStop(1,'#ffffffc9');
+ }
  else {const ink=getComputedStyle(scene).getPropertyValue('--ink');color.addColorStop(0,ink);color.addColorStop(1,ink)}
- ctx.save();ctx.globalAlpha=material==='glass'?.42:material==='adaptive'?.86:1;
+ ctx.save();ctx.globalAlpha=material==='adaptive'?.86:1;
  ctx.fillStyle=color;
  const pixel=ctx.canvas.width/1120;
- ctx.shadowColor='#26316525';ctx.shadowBlur=7*pixel;ctx.shadowOffsetY=3*pixel;
+ ctx.shadowColor=material==='glass'?'#15151e69':'#26316525';ctx.shadowBlur=7*pixel;ctx.shadowOffsetY=3*pixel;
  ctx.fill(body);ctx.restore();
 
  if(panes.size){
    ctx.save();ctx.clip(body);ctx.lineWidth=1.45;ctx.strokeStyle='#f7f4ffaa';ctx.stroke(shine);ctx.restore();
  }
- ctx.save();ctx.globalCompositeOperation='destination-over';ctx.fillStyle='#36384df9';ctx.fill(spots);ctx.restore();
+ ctx.save();ctx.globalCompositeOperation='destination-over';ctx.fillStyle=material==='glass'?'#f8fdff75':'#36384df9';ctx.fill(spots);ctx.restore();
  const attached=[...panes.values()].some(p=>{const k=phaseAt(p,t);return k>.08&&k<.65});
  const gloss=ctx.createLinearGradient(0,box.y,0,box.y+h);
  gloss.addColorStop(0,'#ffffffce');gloss.addColorStop(.45,'#dddfff32');gloss.addColorStop(1,'#eeeeff6a');

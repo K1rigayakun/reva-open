@@ -44,6 +44,22 @@
   button{cursor:pointer;display:grid;place-items:center;margin-left:auto;border:none;border-radius:50%;width:28px;height:28px;background:#ffffff12;color:inherit}
   button:hover{background:#ffffff24}
   article{scrollbar-gutter:stable;min-height:0;overflow:auto;margin-top:9px;padding-right:6px;white-space:pre-wrap;overflow-wrap:anywhere;scrollbar-width:thin;user-select:text}
+  :global(html[data-material='glass']) aside{
+    position:relative;border-color:transparent;color:white;
+    background:var(--reva-panel,var(--reva-glass,linear-gradient(145deg,#fff3,#16181c36)));
+    backdrop-filter:var(--reva-frost,blur(16px) saturate(125%));
+    text-shadow:var(--reva-legibility,0 1px 2px #000b,0 0 4px #0008);
+    box-shadow:var(--reva-bevel,inset 0 1px 2px #fffc,inset 0 -2px 4px #fff4),0 2px 5px #0002;
+  }
+  :global(html[data-material='glass']) aside::before{
+    content:'';position:absolute;inset:-1px;pointer-events:none;border-radius:inherit;padding:1px;
+    background:linear-gradient(135deg,#fffffff5,#ffffff42 36%,#ffffff12 57%,#ffffffbb);
+    mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);mask-composite:exclude;
+  }
+  :global(html[data-material='glass']) header,
+  :global(html[data-material='glass']) header span{color:inherit}
+  :global(html[data-material='glass']) header :global(svg){filter:drop-shadow(0 1px 1px #0009)}
+  :global(html[data-material='glass']) article{font-weight:500;line-height:1.56}
   @media(prefers-reduced-motion:no-preference){
     aside{animation:arrive .33s cubic-bezier(.2,.84,.23,1) both}
     aside.closing{animation:leave .24s ease-in both}
