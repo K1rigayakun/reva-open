@@ -1,4 +1,4 @@
-import { alarmDue, orderDue, type AlarmEntry, type DueAlarm } from './reminder';
+import { alarmDue, orderDue, renewalDue, type AlarmEntry, type DueAlarm } from './reminder';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { agendaRows, shiftDay, clock } from './agenda';
@@ -70,13 +70,14 @@ export function runRoutine(
   let timer:ReturnType<typeof setTimeout>|undefined;
   let revision=0,disposed=false,delivered='',loadedDay='',lastTick=0;
   let cache:Entry[]|undefined;
+  let renewals:DueAlarm[]=[];
   const seen='reva.routine.seen',history='reva.routine.alarms';
   function clear(){
-    cache=undefined;delivered='';publish(null,false);alerts([],false,true);
+    cache=undefined;renewals=[];delivered='';publish(null,false);alerts([],false,true);
   }
   function notify(rows:Entry[],now:Date,p:Routine){
     const dueNow=rows.map(r=>alarmDue(r,now)).filter((r):r is DueAlarm=>!!r);
-    dueNow.push(...orderDue(rows,now));
+    dueNow.push(...orderDue(rows,now),...renewals);
     const t=clock(now.getHours()*60+now.getMinutes()).replace('.',':');
     const prior=localStorage.getItem(history)||'';
     const old=new Set(prior.split('|'));
@@ -113,8 +114,10 @@ export function runRoutine(
           ||!flags.grantedPermissions.includes('windows_system_control')){clear();return}
       const rows=cache??await invoke<Entry[]>('island_days');
       if(token!==revision||disposed)return;
-      cache=rows;loadedDay=dayKey(now);
-      notify(rows,new Date(),schedule());
+      const readyAt=new Date();
+      if(!cache||loadedDay!==dayKey(readyAt))renewals=renewalDue(rows,readyAt);
+      cache=rows;loadedDay=dayKey(readyAt);
+      notify(rows,readyAt,schedule());
     }catch{
       if(token===revision)clear();
     }

@@ -85,7 +85,10 @@
       try{target=hint||JSON.parse(stored||'{}')||{}}catch{target={}}
       version++;
     }
-    if(name==='today'){agendaPrompt='';when=new Date();focus={day:when,at:Date.now()};void agenda()}
+    if(name==='today'||name==='renewals'||name==='recap'){
+      agendaPrompt=name==='renewals'?'masa berlaku':name==='recap'?'rekap sore':'';
+      when=new Date();focus={day:when,at:Date.now()};page='today';void agenda();return;
+    }
     if(name==='orders'){localPrompt='Tindak lanjut pelanggan';version++}
     page=Object.hasOwn(titles,name)?name as Page:'ask';
     if(page==='ask'){await tick();input?.focus()}

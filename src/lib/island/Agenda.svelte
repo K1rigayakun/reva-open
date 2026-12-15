@@ -19,10 +19,10 @@
   const isDay=$derived(view==='Agenda'||view==='Rekap');
   const day=$derived(agendaRows(entries,date));
   const visible=$derived(isDay?day:inCategory(entries,view,date));
-  const next=$derived(agendaRows(entries,shiftDay(date,1)).find(r=>!r.done));
+  const tomorrow=$derived(agendaRows(entries,shiftDay(date,1)).filter(r=>!r.done));
   const remaining=$derived(day.filter(r=>!r.done));
   const clashes=$derived(day.filter(r=>r.conflict).length);
-  const decision=$derived(remaining.find(r=>r.decision));
+  const decisions=$derived(remaining.filter(r=>r.decision));
   const priority=$derived(remaining.find(r=>r.priority));
   const alternatives=$derived(options(day,date,now));
   const zone=$derived(new Intl.DateTimeFormat('id-ID',{timeZoneName:'short'}).formatToParts(date)
@@ -60,9 +60,16 @@
     {#if view==='Rekap'}
       <div class="summary">
         <p>{day.length-remaining.length} ditandai selesai · {remaining.length} belum ditandai selesai</p>
-        {#if decision}<button onclick={()=>openNote(decision.note)}>Perlu keputusan · {decision.title}</button>{/if}
-        {#if next}
-          <button onclick={()=>openNote(next.note)}>Hari berikutnya · {next.title}</button>
+        {#each decisions as decision (decision.note.id)}
+          <button onclick={()=>openNote(decision.note)}>Perlu keputusan · {decision.title}</button>
+        {/each}
+        {#if tomorrow.length}
+          <button onclick={()=>{date=shiftDay(date,1);view='Agenda'}}>
+            Hari berikutnya · {tomorrow.length} kegiatan · {tomorrow[0].title}
+          </button>
+          {#if tomorrow.some(r=>r.conflict)}<strong>Periksa bentrok untuk hari berikutnya</strong>{/if}
+        {:else}
+          <small>Belum ada agenda untuk hari berikutnya.</small>
         {/if}
       </div>
     {:else if priority}

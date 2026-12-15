@@ -39,7 +39,9 @@ The island bell shows reminders while REVA is running with local calendar access
 
 In **Pengaturan → Agenda**, opt in to a morning summary or an afternoon recap. Choose local times and, optionally, a quiet interval. REVA uses the island bell while the app is running and has access to local notes. Opening a summary takes you to the current agenda. It does not read your inbox or join a call.
 
-The summary uses the first 50 characters of each dated note's first line. Include a time range and a meeting keyword such as “14.00–14.30 Rapat” for automatic deferral. This setting pauses the daily summaries only. If you miss a window, REVA shows the current summary instead of stacking old ones.
+The summary uses the first 50 characters of each dated note's first line. Include a time range and a meeting keyword such as “14.00–14.30 Rapat” for automatic deferral. This setting pauses the daily summaries only. If you miss a window, REVA shows the current summary instead of stacking old ones. Open an afternoon recap to see pending decisions and move to the next day's agenda.
+
+For expiry reminders, put a phrase such as “Masa berlaku”, “Garansi” or “Batas pembatalan” at the start of a dated calendar note. The bell groups upcoming dates within a week, tomorrow and today. It shows counts without the titles. Open the group to inspect the list. Mark an entry with [x] when finished or include “tanpa pengingat” in the first 50 characters to suppress its alert. No subscription is changed.
 
 Choose **Tanya** or use a voice command to request a document. Try “buka dokumen”, “ringkas yang tadi”, “tampilkan diagram lingkaran” and “jadikan Excel”. Select the file in the Windows dialog. Summaries extract passages or numeric extremes locally. Charts need categories followed by numeric data. The Gemini tool can request a view only. It receives the question through the configured assistant, never the selected file from this tool. Review the preview and select a new file name to export.
 

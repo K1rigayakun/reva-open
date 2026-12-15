@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { alarmDue, getReminder, orderDue, reminderPrefix } from '../../src/lib/island/reminder';
+import { alarmDue, getReminder, orderDue, reminderPrefix, renewalDue } from '../../src/lib/island/reminder';
 import { draft, outdated } from '../../src/lib/island/orders';
 
 const at = (clock: string) => new Date('2026-12-15T' + clock);
@@ -9,6 +9,18 @@ const meeting = {
 };
 
 describe('Island reminders', () => {
+  it('shows renewal reminders in three windows and excludes closed or unrelated entries', () => {
+    const examples = [
+      ['15','Garansi laptop'],['16','Masa berlaku kontrak'],['22','Langganan berakhir'],
+      ['23','Jatuh tempo'],['14','Garansi lampu'],['16','Dibatalkan langganan'],
+      ['16','[x] Batas pembatalan'],['17','Jangan ingatkan langganan'],['16','Belanja']
+    ].map(([d,text],index)=>({text,id:String(index),day:'2026-12-'+d}));
+    const alerts=renewalDue(examples,at('08:00'));
+    expect(alerts.map(a=>a.destination)).toEqual(['renewals','renewals','renewals']);
+    expect(alerts.map(a=>a.id[0])).toEqual(['0','1','2']);
+    expect(renewalDue(examples,new Date('2026-12-16T08:00'))[0].id).not.toBe(alerts[1].id);
+  });
+
   it('follows the meeting unless an absolute time was specified', () => {
     const later = '15.00–15.30 Rapat';
     expect(getReminder(reminderPrefix + '13.00', later)?.time).toBe(780);

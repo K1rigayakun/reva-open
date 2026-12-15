@@ -1,9 +1,27 @@
-import {clock,interval} from './agenda';
+import {clock,inCategory,interval,shiftDay} from './agenda';
 import {dayKey} from './tools';
 
 export const reminderPrefix='REVA:reminder:v1:';
 export type AlarmEntry={id:string;day:string;text:string;reminder?:string;contact?:string|null;due?:string|null};
-export type DueAlarm={id:string;message:string;orders?:boolean;members?:string[]};
+export type DueAlarm={id:string;message:string;destination?:'orders'|'renewals';members?:string[]};
+
+// Calendar dates are local. A user who first opens REVA mid-week still gets
+// the first reminder. Subsequent reminders are for tomorrow and today only.
+export function renewalDue(entries:AlarmEntry[],now:Date):DueAlarm[]{
+  const today=dayKey(now),tomorrow=dayKey(shiftDay(now,1)),limit=dayKey(shiftDay(now,7));
+  const calendar=entries.filter(e=>e.day&&!e.reminder&&!/\b(?:tanpa pengingat|jangan ingatkan)\b/i.test(e.text))
+    .map(e=>({...e,link:'',color:'',pinned:false,updated:0,revision:''}));
+  const groups=[{label:'hari ini',ids:[] as string[]},{label:'besok',ids:[] as string[]},
+    {label:'dalam 7 hari',ids:[] as string[]}];
+  for(const entry of inCategory(calendar,'Masa berlaku',now)){
+    if(entry.date<today||entry.date>limit)continue;
+    const band=entry.date===today?0:entry.date===tomorrow?1:2;
+    groups[band].ids.push([entry.note.id,'renewal',entry.date,band].join(':'));
+  }
+  return groups.filter(g=>g.ids.length).map(({ids,label})=>({
+    id:ids[0],members:ids,destination:'renewals',message:ids.length+' tenggat '+label+' · Periksa masa berlaku'
+  }));
+}
 
 // Group multiple customers on the bell. Their identities and proof text never
 // leave the order book. Each milestone becomes urgent independently.
@@ -26,7 +44,7 @@ export function orderDue(entries:AlarmEntry[],now:Date):DueAlarm[]{
       if(!group.length)continue;
       const at=group[0].left;
       const hint=at<0?'lewat waktu':at===0?'sekarang':at+' menit lagi';
-      result.push({id:group[0].id,orders:true,members:group.map(t=>t.id),
+      result.push({id:group[0].id,destination:'orders',members:group.map(t=>t.id),
         message:label+' · '+group.length+' pesanan · '+(group.length>1&&at>0?'terdekat ':'')+hint});
     }
   }
