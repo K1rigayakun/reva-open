@@ -4,6 +4,19 @@ import { listen } from '@tauri-apps/api/event';
 import { agendaRows, shiftDay, clock } from './agenda';
 import { dayKey, type Note } from './tools';
 
+export type AgendaSettings={enabledFeatureIds:number[];grantedPermissions:string[]};
+
+// island_days requires both note features. A meeting must be readable by the
+// reminder routine before the draft can offer to save it.
+export function agendaBlock({enabledFeatureIds,grantedPermissions}:AgendaSettings){
+  for(const feature of [236,211]){
+    if(!enabledFeatureIds.includes(feature))return {feature,error:'dispatch/feature-disabled'};
+  }
+  if(!grantedPermissions.includes('local_files_or_storage'))return {feature:211,error:'dispatch/permission-required'};
+  if(!grantedPermissions.includes('windows_system_control'))return {feature:211,error:'dispatch/safe-mode-blocked'};
+  return null;
+}
+
 export const scheduleKey='reva.routine.v1';
 export const defaults={
   morning:false, start:'07:00', evening:false, end:'17:00',
@@ -108,10 +121,9 @@ export function runRoutine(
     lastTick=now.valueOf();
     timer=setTimeout(run,60_000-(now.getSeconds()*1000+now.getMilliseconds())+50);
     try{
-      const flags=await invoke<{enabledFeatureIds:number[];grantedPermissions:string[]}>('get_settings_snapshot');
+      const flags=await invoke<AgendaSettings>('get_settings_snapshot');
       if(token!==revision||disposed)return;
-      if(!flags.enabledFeatureIds.includes(236)||!flags.grantedPermissions.includes('local_files_or_storage')
-          ||!flags.grantedPermissions.includes('windows_system_control')){clear();return}
+      if(agendaBlock(flags)){clear();return}
       const rows=cache??await invoke<Entry[]>('island_days');
       if(token!==revision||disposed)return;
       const readyAt=new Date();
@@ -130,8 +142,10 @@ export function runRoutine(
   function storage(e:StorageEvent){if(!e.key||e.key===scheduleKey)reset()}
   const hooks=[
     listen('notes:changed',reset),
+    listen('agenda:changed',reset),
     listen('safe-mode:changed',reset),
-    listen<{permission:string}>('permission:status-changed',e=>{
+    listen<{permission:string;sourceFeatureId?:number;state:string}>('permission:status-changed',e=>{
+      if(e.payload.sourceFeatureId!=null&&e.payload.state==='granted')return;
       if(['local_files_or_storage','windows_system_control'].includes(e.payload.permission))reset();
     })
   ];

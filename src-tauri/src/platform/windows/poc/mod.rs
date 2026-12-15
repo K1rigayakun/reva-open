@@ -3,6 +3,7 @@
 //! Wires the region store and the cursor watcher into the Tauri app. The evidence log and the
 //! `poc:ui-event` listener exist only in an explicit diagnostics run (`REVA_POC_LOG_DIR`, F08-11).
 
+pub mod contact;
 mod log;
 mod placement;
 mod regions;

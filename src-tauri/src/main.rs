@@ -63,7 +63,15 @@ fn main() -> anyhow::Result<()> {
             poc::on_window_event(window, event);
             voice::on_window_event(window, event);
         })
-        .on_page_load(poc::on_page_load)
+        .on_page_load(|webview, payload| {
+            if webview.label() == "settings"
+                && matches!(payload.event(), tauri::webview::PageLoadEvent::Started)
+            {
+                island_tools::cancel_account();
+                island_tools::reader::clear_sources();
+            }
+            poc::on_page_load(webview, payload);
+        })
         .invoke_handler(tauri::generate_handler![
             commands::get_bootstrap_state,
             commands::dispatch_feature,

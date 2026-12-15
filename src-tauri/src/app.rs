@@ -1,7 +1,7 @@
 //! Runtime state behind the IPC commands. No OS or Tauri calls, so every command contract is
 //! testable with `cargo test`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -223,6 +223,7 @@ pub struct FeatureStatusView {
 
 #[derive(Debug)]
 struct Runtime {
+    revocations: BTreeMap<u32, u64>,
     settings_revision: u64,
     enabled: BTreeSet<u16>,
     /// What the dispatcher gate reads. `safe_mode_active` follows `safe_mode`; `granted` is
@@ -396,6 +397,7 @@ impl AppCore {
             // Process id plus start time: a restart always yields a new id (D-033).
             host_instance_id: format!("{:x}-{started:x}", std::process::id()),
             runtime: Mutex::new(Runtime {
+                revocations: BTreeMap::new(),
                 settings_revision: 0,
                 enabled,
                 policy: PolicySnapshot::default(),
@@ -541,6 +543,15 @@ impl AppCore {
     /// the leases Safe Mode stops and queues the event.
     fn apply_safe_mode(&self, runtime: &mut Runtime) -> Vec<Lease> {
         runtime.policy.safe_mode_active = runtime.safe_mode.phase() != SafeModePhase::Inactive;
+        if runtime.policy.safe_mode_active {
+            for feature in self.registry.features() {
+                let n = runtime
+                    .revocations
+                    .entry(u32::from(feature.id))
+                    .or_default();
+                *n = n.saturating_add(1);
+            }
+        }
         bump_epoch(runtime);
         // Keep the Safe Mode event first, but protect it before another thread can flush.
         self.events.hold_cleanup(1);
@@ -749,6 +760,18 @@ impl AppCore {
             self.queue_permission_status(&runtime, permission, None);
             Vec::new()
         } else {
+            for feature in self
+                .registry
+                .features()
+                .iter()
+                .filter(|f| f.permissions.contains(&permission))
+            {
+                let n = runtime
+                    .revocations
+                    .entry(u32::from(feature.id))
+                    .or_default();
+                *n = n.saturating_add(1);
+            }
             runtime.policy.granted.retain(|kind| *kind != permission);
             self.stop_leases(&mut runtime, Some(permission), |feature| {
                 feature.permissions.contains(&permission)
@@ -1184,6 +1207,16 @@ impl AppCore {
         self.runtime().admitted
     }
 
+    /// A result cannot cross a revocation. Normal lease cleanup also bumps
+    /// `policy_epoch`, so that counter cannot identify a retained document.
+    pub(crate) fn revocations(&self, feature_id: u32) -> u64 {
+        self.runtime()
+            .revocations
+            .get(&feature_id)
+            .copied()
+            .unwrap_or_default()
+    }
+
     /// The current `policy_epoch`, for the test benches that mint tokens themselves.
     #[cfg(test)]
     pub(crate) fn policy_epoch(&self) -> u64 {
@@ -1311,6 +1344,8 @@ impl AppCore {
                     runtime.settings_revision = runtime.settings_revision.saturating_add(1);
                     bump_epoch(&mut runtime);
                     if !enabled {
+                        let n = runtime.revocations.entry(feature_id).or_default();
+                        *n = n.saturating_add(1);
                         stopped = self.stop_leases(&mut runtime, None, |feature| feature.id == id);
                     }
                     // Switching the engine feature changes whether detection may run; any

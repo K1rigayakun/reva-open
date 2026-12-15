@@ -47,7 +47,7 @@ fn regions(window: &WebviewWindow, layout: Option<&str>) -> Result<Vec<Region>, 
     let mut list = vec![local(
         0,
         if layout == Some("wheel") { 160 } else { 37 },
-        190,
+        if layout == Some("reply") { 274 } else { 190 },
     )];
     match layout {
         Some("wheel") => {
@@ -73,6 +73,9 @@ pub(super) fn sample(window: &WebviewWindow, layout: Option<&str>) -> Result<Vec
     let core = window.state::<AppCore>();
     let auth = access(&core, 219, "calculate")?;
     let areas = regions(window, layout)?;
+    let monitor = window.current_monitor().map_err(|_| FAIL)?.ok_or(CLOSED)?;
+    let origin = monitor.position();
+    let extent = monitor.size();
     let permit = core
         .acquire(&auth, || Cleanup::Confirmed)
         .map_err(|e| e.code())?;
@@ -96,6 +99,13 @@ pub(super) fn sample(window: &WebviewWindow, layout: Option<&str>) -> Result<Vec
                     for (x, y) in points {
                         if signal.is_set() {
                             break;
+                        }
+                        if x < origin.x
+                            || y < origin.y
+                            || x.abs_diff(origin.x) >= extent.width
+                            || y.abs_diff(origin.y) >= extent.height
+                        {
+                            continue;
                         }
                         let color = GetPixel(dc, x, y).0;
                         if color != u32::MAX {

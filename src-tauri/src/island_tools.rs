@@ -28,6 +28,26 @@ struct AccountRead {
     cancelled: AtomicBool,
     child: Arc<Mutex<Option<std::process::Child>>>,
 }
+static PANEL: AtomicU64 = AtomicU64::new(0);
+
+impl AccountRead {
+    fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Release);
+        if let Ok(mut active) = self.child.lock() {
+            if let Some(proc) = active.as_mut() {
+                let _ = proc.kill();
+            }
+        }
+    }
+}
+
+pub fn cancel_account() {
+    PANEL.fetch_add(1, Ordering::AcqRel);
+    let job = ACCOUNT.lock().ok().and_then(|current| current.clone());
+    if let Some(job) = job {
+        job.cancel();
+    }
+}
 static ACCOUNT: Mutex<Option<Arc<AccountRead>>> = Mutex::new(None);
 const CLOSED: &str = "Operasi dibatalkan.";
 const FAIL: &str = "Alat lokal belum tersedia.";
@@ -166,12 +186,19 @@ const SURFACE_WORDS: &[&str] = &[
     "visualisasikan",
     "pie chart",
 ];
-pub fn spoken(app: &AppHandle, text: &str) -> bool {
+fn use_surface(text: &str) -> bool {
     let t = text.to_lowercase();
-    if t.contains("youtube") || t.contains("you tube") {
-        return false;
+    let compact: String = t.chars().filter(|c| c.is_alphanumeric()).collect();
+    if ["gmail", "googlecalendar", "kalendergoogle"]
+        .iter()
+        .any(|key| compact.contains(key))
+    {
+        return true;
     }
-    if !SURFACE_WORDS.iter().any(|s| t.contains(s)) {
+    !compact.contains("youtube") && SURFACE_WORDS.iter().any(|s| t.contains(s))
+}
+pub fn spoken(app: &AppHandle, text: &str) -> bool {
+    if !use_surface(text) {
         return false;
     }
     if let Ok(mut slot) = PROMPT.lock() {
@@ -188,7 +215,7 @@ pub fn spoken(app: &AppHandle, text: &str) -> bool {
     }
     true
 }
-fn run(window: &WebviewWindow, request: &Value) -> Result<Value, String> {
+fn run(window: &WebviewWindow, request: &Value, panel: u64) -> Result<Value, String> {
     let op = request.get("op").and_then(Value::as_str).ok_or(CLOSED)?;
     let focus = window.label() == "settings" || (window.label() == "island" && op == "list");
     let id = request
@@ -208,35 +235,73 @@ fn run(window: &WebviewWindow, request: &Value) -> Result<Value, String> {
         return Ok(serde_json::json!(text));
     }
     if matches!(op, "google-read" | "google-cancel") {
-        return google(window, request, op);
+        return google(window, request, op, panel);
     }
     let (feature, verb) = match op {
         "list" => (236, "open"),
-        "save" | "forget" => (236, "save"),
+        "save" | "save-meeting" | "forget" => (236, "save"),
         "choose" | "find" | "folder" | "match" | "inbox" => (32, "open"),
         "txt" | "md" | "xlsx" | "maildraft" => (32, "save"),
         _ => return Err(CLOSED.into()),
     };
-    let input = serde_json::to_vec(request).map_err(|_| FAIL)?;
+    let meeting = op == "save-meeting";
+    let dated = request
+        .get("day")
+        .and_then(Value::as_str)
+        .is_some_and(|d| !d.is_empty())
+        || request
+            .get("link")
+            .and_then(Value::as_str)
+            .is_some_and(|l| l.starts_with("REVA:reminder:v1:"));
+    let input = if meeting {
+        if !dated || request.get("scope").is_some() {
+            return Err(CLOSED.into());
+        }
+        let mut payload = request.clone();
+        *payload.get_mut("op").ok_or(CLOSED)? = "save".into();
+        serde_json::to_vec(&payload)
+    } else {
+        serde_json::to_vec(request)
+    }
+    .map_err(|_| FAIL)?;
     if input.len() > 600_000 {
         return Err("Data terlalu besar.".into());
     }
-    let note_guard = if matches!(op, "list" | "save" | "forget") {
+    let note_guard = if matches!(op, "list" | "save" | "save-meeting" | "forget") {
         Some(NOTES.lock().map_err(|_| CLOSED)?)
     } else {
         None
     };
     let core = window.state::<AppCore>();
-    if !focus {
-        access(&core, 211, "open")?;
+    let revocations = core.revocations(feature);
+    let storage_revocations = core.revocations(211);
+    let mut auth = access(&core, feature, verb)?;
+    if feature == 236 || !focus {
+        let storage = access(&core, 211, "open")?;
+        if core.revocations(feature) != revocations || core.revocations(211) != storage_revocations
+        {
+            return Err(CLOSED.into());
+        }
+        if feature == 236 {
+            auth = storage;
+        }
     }
-    let auth = access(&core, feature, verb)?;
-    if matches!(op, "find" | "folder" | "match") {
-        return find::dispatch(window, &core, &auth, op, request);
+    let value = if matches!(op, "find" | "folder" | "match") {
+        find::dispatch(window, &core, &auth, op, request)?
+    } else {
+        execute_tool(&core, &auth, &input)?
+    };
+    if feature == 236
+        && (core.revocations(feature) != revocations
+            || core.revocations(211) != storage_revocations)
+    {
+        return Err(CLOSED.into());
     }
-    let value = execute_tool(&core, &auth, &input)?;
+    if matches!(op, "choose" | "match") && !value.is_null() {
+        return reader::remember(&core, revocations, value);
+    }
     drop(note_guard);
-    if matches!(op, "save" | "forget") {
+    if matches!(op, "save" | "save-meeting" | "forget") {
         let _ = window.emit_to("island", "notes:changed", ());
         let _ = window.emit_to("settings", "notes:changed", ());
         let _ = window.emit_to(format!("paper-{id}"), "notes:changed", ());
@@ -244,7 +309,7 @@ fn run(window: &WebviewWindow, request: &Value) -> Result<Value, String> {
     Ok(value)
 }
 
-fn google(window: &WebviewWindow, request: &Value, op: &str) -> Result<Value, String> {
+fn google(window: &WebviewWindow, request: &Value, op: &str, panel: u64) -> Result<Value, String> {
     let ticket = request
         .get("ticket")
         .and_then(Value::as_str)
@@ -256,10 +321,7 @@ fn google(window: &WebviewWindow, request: &Value, op: &str) -> Result<Value, St
     if op == "google-cancel" {
         let task = ACCOUNT.lock().map_err(|_| CLOSED)?.clone();
         if let Some(task) = task.filter(|job| job.ticket == ticket) {
-            task.cancelled.store(true, Ordering::Release);
-            if let Some(proc) = task.child.lock().map_err(|_| CLOSED)?.as_mut() {
-                let _ = proc.kill();
-            }
+            task.cancel();
         }
         return Ok(Value::Null);
     }
@@ -272,6 +334,7 @@ fn google(window: &WebviewWindow, request: &Value, op: &str) -> Result<Value, St
         _ => return Err(CLOSED.into()),
     };
     let core = window.state::<AppCore>();
+    let revocations = core.revocations(121);
     let auth = access(&core, 121, "open")?;
     let task = Arc::new(AccountRead {
         ticket: ticket.to_owned(),
@@ -280,6 +343,9 @@ fn google(window: &WebviewWindow, request: &Value, op: &str) -> Result<Value, St
     });
     {
         let mut current = ACCOUNT.lock().map_err(|_| CLOSED)?;
+        if PANEL.load(Ordering::Acquire) != panel {
+            return Err(CLOSED.into());
+        }
         if current.is_some() {
             return Err("google/busy".into());
         }
@@ -287,10 +353,16 @@ fn google(window: &WebviewWindow, request: &Value, op: &str) -> Result<Value, St
     }
     let result = execute_script(&core, &auth, input, Some(&task));
     *ACCOUNT.lock().map_err(|_| CLOSED)? = None;
-    if task.cancelled.load(Ordering::Acquire) || !window.is_visible().unwrap_or(false) {
+    if PANEL.load(Ordering::Acquire) != panel
+        || task.cancelled.load(Ordering::Acquire)
+        || !window.is_visible().unwrap_or(false)
+    {
         return Err(CLOSED.into());
     }
     access(&core, 121, "open")?;
+    if core.revocations(121) != revocations {
+        return Err(CLOSED.into());
+    }
     result
 }
 
@@ -390,7 +462,8 @@ pub async fn island_tool(window: WebviewWindow, request: Value) -> Result<Value,
         }
         return reader::open(&window, request);
     }
-    tauri::async_runtime::spawn_blocking(move || run(&window, &request))
+    let panel = PANEL.load(Ordering::Acquire);
+    tauri::async_runtime::spawn_blocking(move || run(&window, &request, panel))
         .await
         .map_err(|_| FAIL.to_owned())?
 }
@@ -413,10 +486,15 @@ pub async fn island_days(window: WebviewWindow) -> Result<Value, String> {
         // Fixed internal operation. The caller cannot supply an order scope or payload.
         let core = window.state::<AppCore>();
         let guard = NOTES.lock().map_err(|_| CLOSED)?;
-        access(&core, 211, "open")?;
-        let auth = access(&core, 236, "open")?;
+        let storage = core.revocations(211);
+        let notes = core.revocations(236);
+        access(&core, 236, "open")?;
+        let auth = access(&core, 211, "open")?;
         let values = execute_tool(&core, &auth, br#"{"op":"timeline"}"#)?;
         drop(guard);
+        if core.revocations(211) != storage || core.revocations(236) != notes {
+            return Err(CLOSED.into());
+        }
         let records = values
             .as_array()
             .ok_or(CLOSED)?
@@ -640,4 +718,21 @@ fn place_paper(paper: &WebviewWindow, position: Option<[i32; 2]>) -> Result<(), 
         ),
     );
     paper.set_position(pos).map_err(|_| FAIL.into())
+}
+
+#[cfg(test)]
+mod account_routing {
+    use super::use_surface;
+    #[test]
+    fn account_queries_stay_local_even_with_video_terms() {
+        for text in [
+            "cek Gmail dari YouTube",
+            "cek G-mail saya",
+            "G mail saya",
+            "jadwal Google   Calendar YouTube",
+        ] {
+            assert!(use_surface(text));
+        }
+        assert!(!use_surface("cari musik di YouTube"));
+    }
 }

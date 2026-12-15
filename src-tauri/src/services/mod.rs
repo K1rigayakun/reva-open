@@ -29,6 +29,9 @@ struct Services {
 pub fn forward_events<R: Runtime>(app: &AppHandle<R>) {
     let handle = app.clone(); // the subscriber's own handle to the app
     app.state::<AppCore>().subscribe(move |envelope| {
+        if envelope.event.name() == "safe-mode:changed" {
+            crate::island_tools::reader::clear_sources();
+        }
         if let Err(error) = handle.emit(envelope.event.name(), envelope) {
             eprintln!("failed to emit {}: {error}", envelope.event.name());
         }

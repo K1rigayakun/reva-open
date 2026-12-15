@@ -301,11 +301,33 @@ pub fn get_settings_snapshot(core: State<'_, AppCore>) -> SettingsSnapshot {
     clippy::needless_pass_by_value,
     reason = "tauri injects State by value"
 )]
-pub fn update_setting(
+pub fn update_setting<R: Runtime>(
+    app: AppHandle<R>,
     core: State<'_, AppCore>,
     change: Value,
 ) -> Result<SettingsSnapshot, IpcError> {
-    Ok(core.update_setting(change)?)
+    let clear_files = matches!(
+        serde_json::from_value::<crate::app::SettingChange>(change.clone()),
+        Ok(crate::app::SettingChange::FeatureEnabled {
+            feature_id: 32,
+            enabled: false
+        })
+    ) || (change.get("permission").and_then(Value::as_str)
+        == Some("local_files_or_storage")
+        && change.get("granted").and_then(Value::as_bool) == Some(false));
+    let changed_agenda = matches!(
+        change.get("featureId").and_then(Value::as_u64),
+        Some(211 | 236)
+    );
+    let snapshot = core.update_setting(change)?;
+    if changed_agenda {
+        let _ = app.emit_to(ISLAND_LABEL, "agenda:changed", ());
+    }
+    if clear_files {
+        crate::island_tools::reader::clear_sources();
+        let _ = app.emit_to(SETTINGS_LABEL, "reader:revoked", ());
+    }
+    Ok(snapshot)
 }
 
 /// Asks for consent to one permission a feature declares. Wire payload: `{ featureId, permission }`.

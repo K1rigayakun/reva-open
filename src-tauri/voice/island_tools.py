@@ -53,11 +53,14 @@ def _deadlines(row):
     """Project unfulfilled deadlines only. Keep the customer and proofs in the order book."""
     try:
         order = json.loads(row["text"])
+        if not isinstance(order, dict):
+            return None
         pending = {}
         for at, proof in (("contact", "contacted"), ("due", "receipt")):
-            if not isinstance(order[proof], str) or order[proof].strip():
+            evidence = order.get(proof, "")
+            if not isinstance(evidence, str) or evidence.strip():
                 continue
-            stamp = order[at]
+            stamp = order.get(at)
             if isinstance(stamp, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}", stamp):
                 try:
                     datetime.strptime(stamp, "%Y-%m-%dT%H:%M")
@@ -319,7 +322,7 @@ def main(req):
     if op=="google-read":
         import google_reader
         try:
-            return google_reader.read(req["service"], choose, ROOT)
+            return google_reader.read(req["service"], choose)
         except google_reader.Unavailable as exc:
             raise Message(str(exc)) from None
     if op in {"list","save","forget","timeline"}:

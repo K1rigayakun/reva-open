@@ -114,8 +114,23 @@ fn trigger(jobs: &Jobs) -> bool {
     })
 }
 
+pub fn current_turn(app: &AppHandle, typed: bool, turn: u64) -> bool {
+    if typed {
+        app.state::<Jobs>().1.load(SeqCst) == turn
+    } else {
+        shortcut::current_capture(app, turn)
+    }
+}
+
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
-    if window.label() == "settings" && matches!(event, WindowEvent::Destroyed) {
+    if window.label() == "settings"
+        && matches!(
+            event,
+            WindowEvent::Destroyed | WindowEvent::CloseRequested { .. }
+        )
+    {
+        crate::island_tools::cancel_account();
+        crate::island_tools::reader::clear_sources();
         cancel(&window.state::<Jobs>());
         let _ = window.emit_to("island", "assistant:open", "");
     }
@@ -163,7 +178,6 @@ fn exchange(
                 continue;
             }
             b"!playing\n" if matches!(request.op, Op::Read) => {
-                shortcut::present(app, &request.text);
                 // Serialize the start event with cancellation. A late audio marker
                 // must not reactivate the animation after the microphone took over.
                 let playback = lock(task);
@@ -172,6 +186,7 @@ fn exchange(
                 }
                 shortcut::playing(app, true);
                 drop(playback);
+                shortcut::present(app, &request.text, || !lock(task).stopped);
                 continue;
             }
             b"!listening\n" => "Mendengarkan…",
@@ -357,6 +372,7 @@ pub async fn voice_action(window: WebviewWindow, request: Request) -> Result<Rep
         return Err("Akses ditolak.".into());
     }
     if matches!(request.op, Op::Dismiss) {
+        crate::island_tools::cancel_account();
         window
             .hide()
             .map_err(|_| "Panel belum ditutup.".to_owned())?;
@@ -377,9 +393,10 @@ pub async fn voice_action(window: WebviewWindow, request: Request) -> Result<Rep
         if window.get_webview_window("settings").is_none() {
             return Err("Panel ditutup.".into());
         }
-        let show = matches!(request.op, Op::Gemini | Op::Deepseek)
-            || matches!(request.op, Op::Assistant)
-                && !crate::island_tools::reader::summary_request(&request.text);
+        let summary = matches!(request.op, Op::Assistant)
+            && crate::island_tools::reader::summary_request(&request.text);
+        let show = matches!(request.op, Op::Gemini | Op::Deepseek | Op::Assistant);
+        let policy = window.state::<AppCore>().revocations(49);
         let result = run(window.app_handle(), request, &window.state::<Jobs>(), epoch);
         if show {
             if let Ok(Reply {
@@ -392,7 +409,29 @@ pub async fn voice_action(window: WebviewWindow, request: Request) -> Result<Rep
                     && message != "Catatan lokal"
                     && message != "Tampilkan saja"
                 {
-                    let _ = display::transcript(window.app_handle(), text);
+                    let app = window.app_handle();
+                    if summary
+                        && crate::island_tools::reader::show_answer(
+                            app,
+                            text,
+                            crate::island_tools::reader::Origin::Typed(epoch),
+                            policy,
+                        )
+                    {
+                        return Ok(Reply {
+                            message: "REVA_READER".into(),
+                            text: None,
+                        });
+                    }
+                    if !current_turn(app, true, epoch)
+                        || window.state::<AppCore>().revocations(49) != policy
+                    {
+                        return Err("Dibatalkan.".into());
+                    }
+                    if !summary {
+                        let _ =
+                            display::transcript_if(app, text, || current_turn(app, true, epoch));
+                    }
                 }
             }
         }

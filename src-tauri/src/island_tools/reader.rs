@@ -7,12 +7,104 @@ use std::{
     collections::BTreeMap,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
 };
 use tauri::{Manager as _, WebviewWindow, WindowEvent};
 
-static PENDING: Mutex<BTreeMap<String, (u32, Value)>> = Mutex::new(BTreeMap::new());
+#[derive(Clone, Copy)]
+pub enum Origin {
+    Document,
+    Typed(u64),
+    Spoken(u64),
+}
+
+impl Origin {
+    const fn feature(self) -> u32 {
+        match self {
+            Self::Document => 32,
+            _ => 49,
+        }
+    }
+
+    fn current(self, app: &tauri::AppHandle) -> bool {
+        match self {
+            Self::Document => true,
+            Self::Typed(turn) => crate::voice::current_turn(app, true, turn),
+            Self::Spoken(turn) => crate::voice::current_turn(app, false, turn),
+        }
+    }
+}
+
+struct ResultEntry {
+    origin: Origin,
+    epoch: u64,
+    payload: Value,
+}
+static PENDING: Mutex<BTreeMap<String, ResultEntry>> = Mutex::new(BTreeMap::new());
+static PRIMARY: AtomicU64 = AtomicU64::new(0);
+static SOURCES: Mutex<BTreeMap<u64, (u64, Value)>> = Mutex::new(BTreeMap::new());
+
+pub fn clear_sources() {
+    if let Ok(mut sources) = SOURCES.lock() {
+        sources.clear();
+    }
+    if let Ok(mut pending) = PENDING.lock() {
+        pending.retain(|_, entry| !matches!(entry.origin, Origin::Document));
+    }
+}
+
+pub(super) fn remember(core: &AppCore, epoch: u64, mut doc: Value) -> Result<Value, String> {
+    access(core, 32, "open")?;
+    if !document(&doc) || core.revocations(32) != epoch {
+        return Err(CLOSED.into());
+    }
+    let id = SERIAL.fetch_add(1, Ordering::Relaxed);
+    doc.as_object_mut()
+        .ok_or(CLOSED)?
+        .insert("readerId".into(), id.to_string().into());
+    {
+        let mut sources = SOURCES.lock().map_err(|_| CLOSED)?;
+        sources.retain(|_, (saved, _)| *saved == epoch);
+        while sources.len() >= 3 {
+            let keep = PRIMARY.load(Ordering::Acquire);
+            let discard = sources
+                .keys()
+                .copied()
+                .find(|id| *id != keep)
+                .ok_or(CLOSED)?;
+            sources.remove(&discard);
+        }
+        sources.insert(id, (epoch, doc.clone()));
+    }
+    if core.revocations(32) != epoch {
+        SOURCES.lock().map_err(|_| CLOSED)?.remove(&id);
+        return Err(CLOSED.into());
+    }
+    Ok(doc)
+}
+
+fn original(submitted: &Value, epoch: u64, primary: bool) -> Result<Value, String> {
+    let id = submitted
+        .get("readerId")
+        .and_then(Value::as_str)
+        .and_then(|id| id.parse::<u64>().ok())
+        .ok_or(CLOSED)?;
+
+    let (saved, original) = SOURCES
+        .lock()
+        .map_err(|_| CLOSED)?
+        .get(&id)
+        .cloned()
+        .ok_or(CLOSED)?;
+    if saved != epoch || &original != submitted {
+        return Err(CLOSED.into());
+    }
+    if primary {
+        PRIMARY.store(id, Ordering::Release);
+    }
+    Ok(original)
+}
 
 pub fn summary_request(prompt: &str) -> bool {
     prompt.split(|c: char| !c.is_alphanumeric()).any(|word| {
@@ -30,16 +122,18 @@ pub fn summary_request(prompt: &str) -> bool {
     })
 }
 
-pub fn show_answer(app: &tauri::AppHandle, answer: &str) -> bool {
+pub fn show_answer(app: &tauri::AppHandle, answer: &str, origin: Origin, epoch: u64) -> bool {
     let Some(parent) = app.get_webview_window("island") else {
         return false;
     };
-    open(
+    publish(
         &parent,
-        serde_json::json!({"reading":{
+        origin,
+        epoch,
+        serde_json::json!({
             "format":"text", "reference":null, "prompt":"",
             "doc":{"source":"REVA", "name":"Ringkasan", "text":answer, "rows":[], "truncated":false}
-        }}),
+        }),
     )
     .is_ok()
 }
@@ -63,7 +157,7 @@ fn document(doc: &Value) -> bool {
 }
 
 pub(super) fn open(parent: &WebviewWindow, mut request: Value) -> Result<Value, String> {
-    let payload = request.get_mut("reading").ok_or(CLOSED)?.take();
+    let mut payload = request.get_mut("reading").ok_or(CLOSED)?.take();
     let format = payload
         .get("format")
         .and_then(Value::as_str)
@@ -80,7 +174,6 @@ pub(super) fn open(parent: &WebviewWindow, mut request: Value) -> Result<Value, 
             | "timeline"
             | "compare"
             | "checks"
-            | "text"
     ) || !payload.get("doc").is_some_and(document)
         || !payload.get("prompt").is_some_and(Value::is_string)
         || !payload.get("reference").is_some_and(|v| {
@@ -94,9 +187,37 @@ pub(super) fn open(parent: &WebviewWindow, mut request: Value) -> Result<Value, 
     {
         return Err(CLOSED.into());
     }
-    let feature = if format == "text" { 49 } else { 32 };
-    access(&parent.state::<AppCore>(), feature, "open")?;
+    let compare = format == "compare";
+    let epoch = parent.state::<AppCore>().revocations(32);
+    access(&parent.state::<AppCore>(), 32, "open")?;
+    let doc = payload.get_mut("doc").ok_or(CLOSED)?;
+    *doc = original(doc, epoch, true)?;
+    if compare {
+        let reference = payload.get_mut("reference").ok_or(CLOSED)?;
+        *reference = original(reference, epoch, false)?;
+    }
+    publish(parent, Origin::Document, epoch, payload)
+}
+
+fn publish(
+    parent: &WebviewWindow,
+    origin: Origin,
+    epoch: u64,
+    payload: Value,
+) -> Result<Value, String> {
     let app = parent.app_handle();
+    let valid = || {
+        origin.current(app)
+            && access(&parent.state::<AppCore>(), origin.feature(), "open").is_ok()
+            && parent.state::<AppCore>().revocations(origin.feature()) == epoch
+    };
+    if !valid() {
+        return Err(CLOSED.into());
+    }
+    let format = payload
+        .get("format")
+        .and_then(Value::as_str)
+        .ok_or(CLOSED)?;
     if app
         .webview_windows()
         .keys()
@@ -113,10 +234,14 @@ pub(super) fn open(parent: &WebviewWindow, mut request: Value) -> Result<Value, 
         "checks" => "REVA · Analisis",
         _ => "REVA · Visual",
     };
-    PENDING
-        .lock()
-        .map_err(|_| CLOSED)?
-        .insert(label.clone(), (feature, payload));
+    PENDING.lock().map_err(|_| CLOSED)?.insert(
+        label.clone(),
+        ResultEntry {
+            origin,
+            epoch,
+            payload,
+        },
+    );
     let result =
         tauri::WebviewWindowBuilder::new(app, &label, tauri::WebviewUrl::App("index.html".into()))
             .title(title)
@@ -143,7 +268,7 @@ pub(super) fn open(parent: &WebviewWindow, mut request: Value) -> Result<Value, 
             }
         }
     });
-    if reader.show().is_err() {
+    if !valid() || reader.show().is_err() || !valid() {
         let _ = reader.destroy();
         return Err(FAIL.into());
     }
@@ -157,14 +282,21 @@ pub async fn read_result(window: WebviewWindow) -> Result<Value, String> {
     if !label.starts_with("reader-") {
         return Err(CLOSED.into());
     }
-    let (feature, result) = PENDING
+    let ResultEntry {
+        origin,
+        epoch,
+        payload,
+    } = PENDING
         .lock()
         .map_err(|_| CLOSED)?
         .remove(label)
         .ok_or(CLOSED)?;
     let app = window.app_handle().clone();
     let core = window.state::<AppCore>();
-    let auth = access(&core, feature, "open")?;
+    let auth = access(&core, origin.feature(), "open")?;
+    if core.revocations(origin.feature()) != epoch || !origin.current(&app) {
+        return Err(CLOSED.into());
+    }
     let closed = Arc::new(AtomicBool::new(false));
     let done = closed.clone();
     let target = window.clone();
@@ -194,5 +326,12 @@ pub async fn read_result(window: WebviewWindow) -> Result<Value, String> {
         core.release(lease, Cleanup::Confirmed);
         return Err(CLOSED.into());
     }
-    Ok(result)
+    if !origin.current(window.app_handle())
+        || access(&core, origin.feature(), "open").is_err()
+        || core.revocations(origin.feature()) != epoch
+    {
+        let _ = window.destroy();
+        return Err(CLOSED.into());
+    }
+    Ok(payload)
 }

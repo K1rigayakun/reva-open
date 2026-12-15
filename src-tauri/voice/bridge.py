@@ -163,6 +163,9 @@ def run(job):
                     notify.join()
             return reply(provider + " · Selesai diputar.")
         if op in ("answer", "assistant", "gemini", "deepseek"):
+            compact = "".join(c for c in job["text"].casefold() if c.isalnum())
+            if any(key in compact for key in ("gmail", "googlecalendar", "kalendergoogle")):
+                return reply("Akses akun", "Gunakan cek Gmail atau lihat Kalender Google untuk membuka akun.")
             if op in ("answer", "assistant"):
                 from lookups import youtube, public_topic, news
                 video = youtube(job["text"])

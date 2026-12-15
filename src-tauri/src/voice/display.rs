@@ -106,6 +106,7 @@ pub(super) fn outside_app() -> bool {
 }
 
 pub(super) struct Observer {
+    contacts: crate::platform::windows::poc::contact::Tracker,
     monitors: Vec<tauri::Monitor>,
     tabs: super::tabs::Tabs,
     last: Option<Pointer>,
@@ -118,6 +119,7 @@ pub(super) struct Observer {
 impl Observer {
     pub(super) fn new() -> Self {
         Self {
+            contacts: crate::platform::windows::poc::contact::Tracker::default(),
             monitors: Vec::new(),
             tabs: super::tabs::Tabs::new(),
             last: None,
@@ -130,6 +132,9 @@ impl Observer {
 
     pub(super) fn sample(&mut self, app: &AppHandle) {
         let now = Instant::now();
+        if self.transfer.is_none() {
+            self.contacts.sample(app, now);
+        }
         if now < self.next {
             return;
         }
@@ -205,15 +210,20 @@ pub(super) fn dismiss_reply(app: &AppHandle) {
 }
 
 pub(super) fn close_transcript(app: &AppHandle) {
-    if let Some(panel) = app
-        .get_webview_window("transcript")
-        .filter(|p| p.is_visible().unwrap_or(false))
-    {
+    if let Some(panel) = app.get_webview_window("transcript") {
         let _ = panel.emit_to("transcript", "voice:transcript", "");
     }
 }
 
 pub(super) fn transcript(app: &AppHandle, body: &str) -> Result<(), tauri::Error> {
+    transcript_if(app, body, || true)
+}
+
+pub(super) fn transcript_if(
+    app: &AppHandle,
+    body: &str,
+    valid: impl Fn() -> bool,
+) -> Result<(), tauri::Error> {
     let (Some(island), Some(panel)) = (
         app.get_webview_window("island"),
         app.get_webview_window("transcript"),
@@ -246,6 +256,15 @@ pub(super) fn transcript(app: &AppHandle, body: &str) -> Result<(), tauri::Error
     ))?;
     place()?;
     panel.set_ignore_cursor_events(false)?;
+    if !valid() {
+        return Ok(());
+    }
     panel.emit_to("transcript", "voice:transcript", body)?;
-    panel.show()
+    if valid() {
+        panel.show()?;
+    }
+    if !valid() {
+        dismiss_reply(app);
+    }
+    Ok(())
 }

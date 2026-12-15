@@ -35,7 +35,7 @@
   function failure(e:unknown,id:number,again:()=>void){
     feature=id;error=e;retry=again;message='';
   }
-  async function refresh(initial=false){
+  async function refresh(){
     const ticket=++seq;
     try{
       const rows=(await tool<Note[]>('list',{id:floatingId})).filter(n=>
@@ -43,7 +43,9 @@
           && (floatingId ? n.id===floatingId : n.day===calendarDay));
       if(ticket!==seq)return;
       all=rows;
-      if(initial){
+      // A retry can finish after editing has begun. Initialise the editor
+      // only once and preserve unsaved text on all later list reads.
+      if(!ready){
         const found=rows.find(n=>n.id===(floatingId||target.id));
         if(floatingId&&!found)throw 'Catatan tidak ditemukan.';
         select(found||(!target.create&&!target.id&&rows[0])||fresh(target),true);
@@ -55,7 +57,10 @@
           else select(next,true);
         }
       }
-    }catch(e){failure(e,236,()=>void refresh(initial))}
+    }catch(e){
+      if(ticket!==seq)return;
+      failure(e,236,()=>{error=undefined;void refresh()});
+    }
   }
   // Schedule only user edits. A suggestion arriving from the assistant stays a draft.
   function edited(){
@@ -75,7 +80,10 @@
       saved=JSON.stringify({...snapshot,revision:record.revision,updated:record.updated});
       all=[record,...all.filter(n=>n.id!==record.id)];
       message=dirty||floatingId?'':'Tersimpan';
-    }catch(e){failure(e,236,()=>void save());void refresh()}
+    }catch(e){
+      failure(e,236,()=>void save());
+      if(e!=='dispatch/feature-disabled'&&e!=='dispatch/permission-required'&&e!=='dispatch/safe-mode-blocked')void refresh();
+    }
     finally{saving=false;writing=undefined}
   }
   async function save(){
@@ -167,7 +175,7 @@
     const lifted=floatingId?undefined:listen<string>('paper:lifted',e=>{
       if(e.payload===current.id){carried=null;drag=null}
     });
-    void refresh(true);
+    void refresh();
     return ()=>{seq++;clearTimeout(autosave);if(position)void position.then(off=>off());if(lifted)void lifted.then(off=>off());void sub.then(off=>off())};
   });
 </script>

@@ -12,14 +12,3 @@ export function opensReader(format: Format) {
 export function showResult(reading: Reading) {
   return tool<null>('show-result', { reading });
 }
-
-export function summaryRequest(prompt: string) {
-  return /\b(?:ringkas(?:an|kan)?|rangkum(?:an|kan)?|simpulkan|ikhtisar)\b/i.test(prompt);
-}
-
-export function answerReading(text: string): Reading {
-  return {
-    format: 'text', prompt: '', reference: null,
-    doc: {name:'Ringkasan',source:'REVA',text,rows:[],truncated:false}
-  };
-}

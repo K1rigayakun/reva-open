@@ -19,7 +19,9 @@
   const impact=$derived(assess(form,id,rows,now));
   const visible=$derived(rows.filter(({order:o})=>[o.customer,o.item,o.assignee,o.source].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
     .sort((a,b)=>(next(a.order)||'~').localeCompare(next(b.order)||'~')));
-  const handover=$derived(visible.filter(r=>!r.order.receipt.trim() || !r.order.contacted.trim()));
+  const currentMinute=$derived(localStamp(now));
+  const needsContact=(o:Order)=>!!o.contact.trim()&&!o.contacted.trim();
+  const handover=$derived(visible.filter(r=>!r.order.receipt.trim() || needsContact(r.order)));
   function edit(row?:Row,seed=''){
     if(loading)return;
     selected=row;mode='edit';message='';error=undefined;version='';
@@ -83,6 +85,19 @@
   });
 </script>
 
+{#snippet deadline(label:string,stamp:string)}
+  <span class:urgent={!!stamp&&stamp<=currentMinute}>
+    {label} · {time(stamp)}
+    {#if stamp&&stamp<currentMinute} · <strong>Terlambat</strong>
+    {:else if stamp===currentMinute} · Sekarang{/if}
+  </span>
+{/snippet}
+
+{#snippet obligations(o:Order)}
+  {#if needsContact(o)}{@render deadline(labels.contact,o.contact)}{/if}
+  {#if !o.receipt.trim()}{@render deadline(labels.due,o.due)}{/if}
+{/snippet}
+
 <div class="book">
   {#if error}<Access {error} feature={236} {retry} read={mode==='list'}/>{/if}
   {#if message}<p role="status">{message}</p>{/if}
@@ -99,8 +114,7 @@
           <article>
             <strong>{o.assignee||'Belum ditugaskan'} · {o.item} {o.quantity}</strong>
             <p>{o.criteria || 'Syarat selesai belum dicatat.'}</p>
-            {#if !o.contacted.trim()}<p>Beri kabar · {time(o.contact)}</p>{/if}
-            {#if !o.receipt.trim()}<p>Serahkan hasil · {time(o.due)}</p>{/if}
+            <div class="milestones">{@render obligations(o)}</div>
             <small>{o.acceptance.trim()?'Penerimaan tugas tercatat':'Belum ada bukti penerimaan tugas'}</small>
           </article>
         {:else}<p>Belum ada urusan yang perlu diteruskan.</p>{/each}
@@ -116,10 +130,7 @@
             <span class="grow"><strong>{o.customer}</strong> · {o.item}
               <small>{progress(o)}{o.assignee?' · '+o.assignee:''}</small>
             </span>
-            <span class="milestones">
-              {#if !o.contacted.trim()}<small class:urgent={!!o.contact&&o.contact<=localStamp(now)}>Beri kabar · {time(o.contact)}</small>{/if}
-              {#if !o.receipt.trim()}<small class:urgent={!!o.due&&o.due<=localStamp(now)}>Serahkan hasil · {time(o.due)}</small>{/if}
-            </span>
+            <small class="milestones">{@render obligations(o)}</small>
           </button>
         {:else}
           {#if ready}<p>{query?'Tidak ada pesanan yang cocok.':'Belum ada permintaan pelanggan.'}</p>
@@ -186,8 +197,10 @@
 </div>
 
 <style>
-  .milestones{display:grid;gap:5px;min-width:0;text-align:right;overflow-wrap:anywhere}
-  @media (max-width:540px){.milestones{text-align:left;width:100%}.row{flex-wrap:wrap}}
+  .milestones{display:grid;gap:5px;min-width:0;overflow-wrap:anywhere}
+  article .milestones{margin:4px 0}
+  .row .milestones{text-align:right}
+  @media (max-width:540px){.row .milestones{text-align:left;width:100%}.row{flex-wrap:wrap}}
   .book{display:flex;flex-direction:column;gap:9px;height:100%;overflow-wrap:anywhere}
   .wrap{flex-wrap:wrap}
   .scroll{flex:1;overflow:auto;min-height:0;padding-right:6px}

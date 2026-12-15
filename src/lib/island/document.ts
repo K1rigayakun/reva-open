@@ -135,7 +135,7 @@ export function summarize(doc:Doc,prompt:string,items=filterRows(doc.rows)){
   }
   const lines=doc.text?textLines(doc)
     .filter(item=>!section||item.source==='Hal. '+section||item.source==='Slide '+section)
-    .flatMap(({line,source})=>line.split(/(?<!\b(?:Hal|Rp|No)\.)(?<=[.!?])\s+(?=[A-Z\d])/iu).map(sentence=>({line:sentence,source})))
+    .flatMap(({line,source})=>line.split(/(?<!\b(?:Hal|Rp|No|PT|Jl|dll|Dr|Prof|Sdr|CV|Ltd|Tbk)\.)(?<=[.!?])\s+(?=[A-Z\d])/iu).map(sentence=>({line:sentence,source})))
     :section?[]:items.map(({cells,line})=>({
       source:'A'+line+(cells.length>1?':'+colName(cells.length-1)+line:''),
       line:cells.flatMap((value,i)=>value.trim()?[(doc.rows[0]?.[i]||colName(i))+' '+value]:[]).join(' · ')

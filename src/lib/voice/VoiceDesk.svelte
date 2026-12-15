@@ -4,7 +4,7 @@
   import { onMount } from 'svelte';
   import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
   import { invoke } from '@tauri-apps/api/core';
-  import { schedule, scheduleKey, type Routine } from '../island/routine';
+  import { agendaBlock, schedule, scheduleKey, type Routine } from '../island/routine';
 
   type Settings = { enabledFeatureIds: number[]; grantedPermissions: string[] };
   type Result = { message: string; text: string | null };
@@ -358,8 +358,8 @@
       </div>
     </div>
     <label class="row"><input type="checkbox" checked={routine.meetings} onchange={e=>setRoutine({meetings:e.currentTarget.checked})}/>Tunda ringkasan selama rapat yang terjadwal</label>
-    {#if (routine.morning||routine.evening)&&(!enabled(236)||!permitted('local_files_or_storage')||!permitted('windows_system_control'))}
-      <small>Periksa akses catatan, Berkas lokal dan Kontrol Windows di Izin sesi.</small>
+    {#if (routine.morning||routine.evening)&&agendaBlock(settings)}
+      <small>Periksa Catatan tempel, Berkas lokal dan Kontrol Windows di Izin sesi.</small>
     {/if}
   {:else if tab==='permissions'}
     <h2>Izin sesi</h2>

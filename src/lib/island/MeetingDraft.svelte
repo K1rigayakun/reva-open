@@ -6,7 +6,11 @@
 
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { invoke } from '@tauri-apps/api/core';
+  import Access from './Access.svelte';
   import { agendaRows, clock } from './agenda';
+  import { reminderPrefix } from './reminder';
+  import { agendaBlock, type AgendaSettings } from './routine';
   import { dayKey, problem, tool, type Note } from './tools';
 
   type Draft={
@@ -18,6 +22,7 @@
   let offset=$state<number|undefined>(5),fixed=$state(false),suggested=$state(false);
   let rows=$state.raw<Note[]>([]),phase=$state<'loading'|'ready'|'saving'|'saved'|'cancelled'>('loading');
   let error=$state(''),loaded=$state(false),actual=$state('');
+  let blocked=$state<ReturnType<typeof agendaBlock>>(null);
   const kind=$derived(['Google Meet','Zoom'].includes(draft.kind)?draft.kind:'Rapat');
   const start=$derived(minutes(begin)),end=$derived(minutes(finish));
   const remind=$derived(fixed?minutes(alarm):start-(offset??NaN));
@@ -47,7 +52,7 @@
       return {block:'Rapat ini sudah ada di kalender.'};
     const occupied=agenda.filter(row=>!row.done);
     const clash=occupied.find(({timing:t})=>t&&t.from<end&&(t.end??t.start+1)>start);
-    if(clash)return {block:'Bentrok dengan “'+clash.title.slice(0,110)+'”. Geser jam rapat.'};
+    if(clash)return {block:'Bentrok dengan “'+clash.title.slice(0,110)+'” di kalender lokal. Geser jam rapat.'};
     const incomplete=occupied.some(row=>!row.timing?.end);
     return {block:'',incomplete};
   }
@@ -64,11 +69,26 @@
     fixed=mode==='fixed';error='';
   }
 
+  async function readAgenda(){
+    loaded=false;rows=[];blocked=null;
+    blocked=agendaBlock(await invoke<AgendaSettings>('get_settings_snapshot'));
+    if(blocked)return;
+    rows=await tool<Note[]>('list');
+    loaded=true;
+  }
+  function failed(e:unknown){
+    loaded=false;rows=[];
+    if(e==='dispatch/safe-mode-blocked'||e==='dispatch/permission-required')blocked={feature:211,error:e};
+    else error=problem(e);
+  }
   async function refresh(){
     phase='loading';error='';
-    try{rows=await tool<Note[]>('list');loaded=true}
-    catch(e){error=problem(e);loaded=false}
+    try{await readAgenda()}
+    catch(e){failed(e)}
     finally{phase='ready'}
+  }
+  function retry(){
+    if(phase==='ready')void refresh();
   }
   onMount(()=>{
     day=draft.day;
@@ -89,17 +109,18 @@
     reserving=true;busy(true);phase='saving';error='';
     const oldCheck=check;
     try{
-      rows=await tool<Note[]>('list');
+      await readAgenda();
+      if(!loaded)return;
       const latest=inspect(rows);
       if(latest.block)return;
       if(!oldCheck.incomplete && latest.incomplete){
         error='Agenda berubah selama pemeriksaan. Tinjau kembali.';return;
       }
       actual=dateLabel+' · '+title+' · Pengingat '+clock(remind);
-      const link='REVA:reminder:v1:'+(fixed?clock(remind):'before:'+(start-remind));
-      await tool<Note>('save',{id,revision:'',day,text:title,link,color:'lilac',pinned:false});
+      const link=reminderPrefix+(fixed?clock(remind):'before:'+(start-remind));
+      await tool<Note>('save-meeting',{id,revision:'',day,text:title,link,color:'lilac',pinned:false});
       phase='saved';
-    }catch(e){error=problem(e)}
+    }catch(e){failed(e)}
     finally{
       reserving=false;
       if(phase==='saving')phase='ready';
@@ -151,14 +172,22 @@
         <p>{kind} {topic.trim()}</p>
       {/if}
       {#if error}<p role="alert">{error}</p>{/if}
-      {#if !loaded}
-        <button onclick={refresh}>Periksa lagi</button>
+      {#if blocked}
+        <p>Pengingat rapat perlu akses ke kalender lokal selama sesi ini.</p>
+        <Access feature={blocked.feature} error={blocked.error} read {retry}/>
+      {:else if !loaded && phase==='ready'}
+        <button onclick={retry}>Periksa lagi</button>
+      {:else if !loaded}
+        <p>Memeriksa agenda…</p>
       {:else if check.block}
         <p role="alert">{check.block}</p>
       {:else if check.incomplete}
-        <p>Ada agenda tanpa jam lengkap. Waktu luang belum pasti.</p>
+        <p>Ada agenda lokal tanpa jam lengkap. Waktu luang belum pasti.</p>
       {:else}
         <p>Tidak ada bentrok di kalender lokal.</p>
+      {/if}
+      {#if loaded && times && validAlarm}
+        <small>Kalender Google belum diperiksa.</small>
       {/if}
       <div class="actions">
         <small>Tanpa tautan atau undangan.</small>

@@ -18,6 +18,7 @@
 
   const errors=new Map([
     ['Dibatalkan.','Pembacaan dibatalkan.'],
+    ['Operasi dibatalkan.','Pembacaan dibatalkan.'],
     ['google/client','Pilih berkas JSON klien OAuth Google untuk aplikasi desktop.'],
     ['google/setup','Periksa setelan klien OAuth Google dan layanan yang diaktifkan.'],
     ['google/consent','Persetujuan Google belum selesai. Coba lagi lewat browser.'],

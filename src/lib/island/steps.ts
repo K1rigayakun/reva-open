@@ -78,8 +78,8 @@ function reminder(p:string,start:number){
   return minute;
 }
 
-function calendar(p:string,day:Date,notes:Note[],now:Date):Step{
-  const rows=agendaRows(notes,day).filter(r=>!r.done);
+function calendar(p:string,day:Date,notes:Note[]|undefined,now:Date):Step{
+  const rows=agendaRows(notes??[],day).filter(r=>!r.done);
   const title=label(day);
   if(!meeting.test(p)){
     const lines=rows.slice(0,5).map(row=>(row.conflict?'Bentrok · ':'')+row.title.slice(0,125));
@@ -97,7 +97,7 @@ function calendar(p:string,day:Date,notes:Note[],now:Date):Step{
   if(remind===null||remind<0||remind>=start)return need(kind+' · '+title,'Perjelas waktu pengingat sebelum rapat.');
   const hits=rows.filter(r=>r.timing&&r.timing.from<(end??start+1)&&(r.timing.end??r.timing.start+1)>start);
   const unavailable=rows.some(r=>!r.timing?.end);
-  const check=hits.length?'Bentrok dengan '+hits.map(r=>r.title.slice(0,85)).slice(0,3).join(', ')+'.'
+  const check=!notes?'Bentrok belum diperiksa.':hits.length?'Bentrok dengan '+hits.map(r=>r.title.slice(0,85)).slice(0,3).join(', ')+'.'
     :!end?'Sebutkan durasi untuk memeriksa seluruh rentang.':unavailable?'Ada agenda tanpa jam lengkap. Waktu luang belum pasti.':'Tidak bentrok di kalender lokal.';
   const spec=p.match(/\b(?:ingatkan|pengingat)\b(.*)$/)?.[1];
   const fixed=spec!==undefined&&!/\b(?:menit|jam)\s+sebelum/.test(spec);
@@ -121,9 +121,12 @@ export async function inspectSteps(parts:string[],doc:Doc|null,focus:Focus|null,
         const reference=day || (focus?.day&&now.valueOf()-focus.at>=0&&now.valueOf()-focus.at<900000?focus.day:null);
         const chosen=dateFor(p,meeting.test(p)||nextDay.test(p)||p.endsWith('besoknya')?reference:null,now);
         if(!chosen){steps.push(need('Jadwal','Sebutkan hari atau tanggal yang dimaksud.'));continue}
-        notes??=await tool<Note[]>('list');
+        // The editable draft checks access and conflicts itself. A read-only
+        // preview still needs the calendar here because it has no draft UI.
+        const preview=forbidden.some(f=>/\b(?:di)?(?:simpan|ubah|buat|tambah|jadwalkan)\w*/.test(f));
+        if(!meeting.test(p)||preview)notes??=await tool<Note[]>('list');
         const step=calendar(p,chosen,notes,now);
-        if(forbidden.some(f=>/\b(?:di)?(?:simpan|ubah|buat|tambah|jadwalkan)\w*/.test(f)))delete step.draft;
+        if(preview)delete step.draft;
         steps.push(step);day=chosen;
       }else if(orderRead.test(p)){
         const active=decode(await tool<Note[]>('list',{scope:'order'})).filter(r=>!r.order.contacted.trim()||!r.order.receipt.trim());

@@ -2,11 +2,12 @@
   import { onMount,tick } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { listen } from '@tauri-apps/api/event';
+  import { onEvent } from '../services/event-client';
   import VoiceDesk from '../voice/VoiceDesk.svelte';
   import IslandIcon from '../voice/IslandIcon.svelte';
   import Notes from './Notes.svelte';
   import DocumentView from './DocumentView.svelte';
-  import { answerReading,opensReader,showResult,summaryRequest,type Reading } from './reader';
+  import { opensReader,showResult,type Reading } from './reader';
   import Access from './Access.svelte';
   import GoogleReader from './GoogleReader.svelte';
   import Orders from './Orders.svelte';
@@ -29,63 +30,95 @@
   type Page=keyof typeof titles;
   let page=$state<Page>('ask'), pending=$state(false), error=$state<unknown>(), status=$state(''), dirty=$state(false);
   let doc=$state.raw<Doc|null>(null), target=$state<Target>({}), entries=$state<Note[]>([]);
-  let when=$state(new Date()), prompt=$state(''), last=$state(''), answer=$state(''), format=$state<Format>('text');
-  let version=$state(0), input=$state<HTMLInputElement>(), retry=()=>{}, feature=$state(32);
+  let when=$state(new Date()), prompt=$state(''), answer=$state('');
+  let version=$state(0), input=$state<HTMLInputElement>(), ready=$state(false);
+  let generation=0;
   const voice=(op:string,text='')=>invoke<{text?:string;message:string}>('voice_action',{request:{op,text,lang:'id',people:0}});
   type Match={id:number;title:string;folder:string;modified:number};
   type Results={files:Match[];limited:boolean;total:number};
-  let reference=$state.raw<Doc|null>(null), matches=$state.raw<Results|null>(null);
-  let searchName=$state(''), agendaPrompt=$state(''), localPrompt=$state(''), inboxPrompt=$state('');
+  type Search={query:string;prompt:string;format:Format};
+  let inline=$state.raw<Reading|null>(null), matches=$state.raw<(Results & Search)|null>(null);
+  let agendaPrompt=$state(''), localPrompt=$state(''), inboxPrompt=$state('');
   let report=$state<Step[]>([]);
   let focus:{day:Date|null;at:number}|null=null;
-  let searchFormat:Format='text';
-  async function detach(reading:Reading){
-    try{
-      await showResult(reading);
-      // Keep the active source for follow-up prompts without obscuring the new window.
-      await dismiss(true);
-    }catch{
-      status='Jendela hasil belum bisa dibuka. Hasil tetap tersedia di sini.';
+  function clear(){
+    inline=null;matches=null;report=[];
+    status='';error=undefined;answer='';
+  }
+  function revoke(all:boolean){
+    // Invalidate pending results even if access is granted again before they arrive.
+    generation++;
+    pending=false;doc=null;prompt='';inboxPrompt='';
+    clear();
+    if(all){
+      entries=[];target={};focus=null;agendaPrompt='';
+      connecting=false;
+    }
+    if(all||page==='draft')localPrompt='';
+    if(page==='inbox'||page==='draft'||(all&&page!=='settings'&&page!=='voice')){
+      dirty=false;page='ask';
     }
   }
-  async function presentDoc(){
-    if(doc&&opensReader(format)){
-      await detach({doc,format,prompt:last,reference:format==='compare'?reference:null});
+  function fileFailure(e:unknown){
+    doc=null;clear();
+    const code=typeof e==='string'?e:(e as {code?:string})?.code;
+    if(code==='dispatch/permission-required'||code==='dispatch/feature-disabled'||code==='dispatch/safe-mode-blocked'){
+      revoke(code!=='dispatch/feature-disabled');
+      error=code;
+    }else status=problem(e);
+  }
+  function requestAgain(){
+    error=undefined;
+    status='Ulangi permintaan dan pilih kembali berkasnya.';
+  }
+  async function presentDoc(reading:Reading,token:number){
+    if(token!==generation)return;
+    if(opensReader(reading.format)){
+      await showResult(reading);
+      if(token!==generation)return;
+      // Keep only the authorized source for follow-ups. The reader owns the result.
+      doc=reading.doc;
+      await dismiss(true);
+    }else{
+      doc=reading.doc;inline=reading;
     }
   }
   async function selectMatch(id:number){
-    if(pending)return;
-    pending=true;error=undefined;
+    if(pending||!matches)return;
+    const token=generation,{prompt,format}=matches;
+    pending=true;clear();
     try{
-      doc=await tool<Doc>('match',{match:id});
-      matches=null;reference=null;format=searchFormat;
-      await presentDoc();
-    }catch(e){feature=32;error=e;retry=()=>void selectMatch(id)}
-    finally{pending=false}
+      const selected=await tool<Doc>('match',{match:id});
+      await presentDoc({doc:selected,format,prompt,reference:null},token);
+    }catch(e){if(token===generation)fileFailure(e)}
+    finally{if(token===generation)pending=false}
   }
-  async function find(query:string,folder=false){
-    page='ask';pending=true;error=undefined;matches=null;searchName=query;doc=null;reference=null;
+  async function find({query,prompt,format}:Search,folder=false){
+    if(pending)return;
+    const token=generation;
+    page='ask';pending=true;clear();doc=null;
     try{
-      matches=await tool<Results>(folder?'folder':'find',{query});
-      if(matches.total===1&&!matches.limited&&/\b(buka|tampil|rangkum|ringkas|lihat)\w*/i.test(last)){
+      const results=await tool<Results>(folder?'folder':'find',{query});
+      if(token!==generation)return;
+      matches={...results,query,prompt,format};
+      if(matches.total===1&&!matches.limited&&/\b(buka|tampil|rangkum|ringkas|lihat)\w*/i.test(prompt)){
         pending=false;await selectMatch(matches.files[0].id);
       }
-    }catch(e){feature=32;error=e;retry=()=>void find(query,folder)}
-    finally{pending=false}
-  }
-  function clear(){
-    matches=null;
-    report=[];
-    status='';error=undefined;answer='';
+    }catch(e){if(token===generation)fileFailure(e)}
+    finally{if(token===generation)pending=false}
   }
   function canMove(){
+    if(!ready)return false;
     if(dirty){status='Simpan atau batalkan perubahan dulu.';return false}
     if(pending){status='Tunggu proses yang sedang berjalan.';return false}
     clear();return true;
   }
   async function agenda(){
-    try{entries=(await tool<Note[]>('list')).filter(n=>n.day)}
-    catch(e){entries=[];status=problem(e)}
+    const token=generation;
+    try{
+      const rows=await tool<Note[]>('list');
+      if(token===generation)entries=rows.filter(n=>n.day);
+    }catch(e){if(token===generation){entries=[];status=problem(e)}}
   }
   let leaving=$state(false),motion=$state(0),exitTicket=0;
   async function show(name:string,hint?:Target){
@@ -93,7 +126,9 @@
     if(name==='resume')return;
     if(!canMove())return;
     if(name==='tool'){
+      const token=generation,ticket=exitTicket;
       const request=await tool<string|null>('take').catch(()=>null);
+      if(token!==generation||ticket!==exitTicket)return;
       if(request){await ask(request);return}
     }
     if(name==='notes'){
@@ -121,25 +156,34 @@
     if(ticket!==exitTicket)return;
     try{
       await voice('dismiss');
-      if(!park){inboxPrompt='';localPrompt='';doc=null;reference=null;prompt=last='';page='ask';target={};entries=[];focus=null;clear()}
+      if(!park){revoke(true);page='ask'}
     }catch(e){leaving=false;status=problem(e)}
   }
   async function save(rows:string[][]){
-    if(pending)return;
-    pending=true;clear();
-    try{status=await tool<string>('xlsx',{rows})}
-    catch(e){feature=32;error=e;retry=()=>void save(rows)}
-    finally{pending=false}
+    if(pending||!inline)return;
+    const token=generation;
+    pending=true;status='';
+    try{
+      const result=await tool<string>('xlsx',{rows});
+      if(token===generation)status=result;
+    }catch(e){if(token===generation)fileFailure(e)}
+    finally{if(token===generation)pending=false}
   }
   async function ask(value:string){
     const text=value.trim(),q=text.toLowerCase();
     if(!text||!canMove())return;
+    const token=generation;
     prompt='';
     const google=q.match(/^(?:(?:hey reva|hai reva|reva|tolong|coba|bantu)[,\s]+)*(?:(?:sambungkan|hubungkan|lihat|buka|cek|periksa|tampilkan|bacakan)\s+)?(?:(?:akun|agenda|jadwal|daftar email|kotak masuk|email masuk)(?: di| dari)?\s+)?(gmail|kalender google|google calendar)(?: saya| aku|ku)?[.!?]*$/);
     if(google){
       version++;page=google[1]==='gmail'?'gmail':'calendar';return;
     }
-    if(/\b(?:gmail|kalender google|google calendar)\b/.test(q) && !q.includes('@')){
+    const attachment=/\b(?:dokumen|file|berkas|lampiran|pdf|xlsx|excel)\b/.test(q)
+      &&/\b(?:kirim\w*|lampirkan|bagikan|teruskan|draf (?:e-?mail|surel))\b/.test(q)
+      &&!/\b(?:pesan suara|voice note)\b/.test(q);
+    // A recipient may have a Gmail address. Only a local attachment draft may
+    // bypass the account guard, and it must return before assistant dispatch.
+    if(!attachment&&/\b(?:g[ -]?mail|kalender\s+google|google\s+calendar)(?:ku)?\b/.test(q)){
       page='ask';
       answer='Belum ada akses akun untuk perintah ini. Coba “cek Gmail” atau “lihat Kalender Google”.';
       return;
@@ -155,14 +199,13 @@
       pending=true;
       try{
         const result=await voice('meeting','voice-note');
-        answer=result.text||result.message;
-      }catch(e){status=problem(e)}
-      finally{pending=false}
+        if(token===generation)answer=result.text||result.message;
+      }catch(e){if(token===generation)status=problem(e)}
+      finally{if(token===generation)pending=false}
       return;
     }
     const now=new Date();
-    if(/\b(?:dokumen|file|berkas|lampiran|pdf|xlsx|excel)\b/.test(q)
-        &&/\b(?:kirim\w*|lampirkan|bagikan|teruskan|draf (?:e-?mail|surel))\b/.test(q)){
+    if(attachment){
       page='ask';
       if(/\b(?:jangan|tidak usah|ga usah|gak usah|tanpa|batal)\b/.test(q)){
         answer='Tidak ada berkas yang dikirim atau dilampirkan.';
@@ -185,20 +228,20 @@
       const ticket=exitTicket;
       try{
         const result=await inspectSteps(steps,doc,focus,now);
-        if(ticket===exitTicket){
+        if(token===generation&&ticket===exitTicket){
           report=result.steps;
           focus=result.day?{day:result.day,at:Date.now()}:null;
         }
-      }finally{pending=false;await tick();input?.focus()}
+      }finally{if(token===generation){pending=false;await tick();input?.focus()}}
       return;
     }
     if(/(?:transkrip(?:sikan)?|salin)\s+(?:rekaman|rapat)\b/.test(q)){
       page='ask';pending=true;
       try{
         const result=await voice('meeting',/pilih|lain/.test(q)?'':'latest');
-        answer=result.text||result.message;
-      }catch(e){status=problem(e)}
-      finally{pending=false}
+        if(token===generation)answer=result.text||result.message;
+      }catch(e){if(token===generation)status=problem(e)}
+      finally{if(token===generation)pending=false}
       return;
     }
     if(/(?:buka|lihat|tampilkan|buat|tulis|tambah)\w*\s+(?:catatan|nota|notes)\b|catatan (cepat|tempel)/.test(q)){
@@ -227,8 +270,8 @@
       .replace(/\s+(?:untuk (?:bos|atasan|direktur)|secara (?:lengkap|rinci|detail|singkat)|dalam bentuk (?:tabel|grafik|teks)|halaman \d+)[.?!]*$/i,'')
       .replace(/\s+(?:di laptop|di komputer|di folder|yang tadi|terbaru|terakhir)(?: ini)?[.?!]*$/i,'')).replace(/^[ "'“]+|[ "'.”?!]+$/g,'');
     if(search&&query&&!currentDoc&&(explicit||!/^(?:baru|lain|lainnya|berbeda|terbaru|terakhir)$/i.test(query))){
-      last=text;searchFormat=/^(?:rangkum|ringkas)/i.test(search[1])?'summary':documentFormat(text);
-      await find(query,/\bdi folder\b/.test(q));return;
+      const format=/^(?:rangkum|ringkas)/i.test(search[1])?'summary':documentFormat(text);
+      await find({query,prompt:text,format},/\bdi folder\b/.test(q));return;
     }
     const compare=compareDocument(q);
     const isDocument=!internet&&(/dokumen|berkas|\bfile\b|excel|xlsx|\bpdf\b|grafik|visualisasi|diagram|pie chart|tabel|\.csv|\.docx|\.pptx|\.txt|ringkas (ini|yang tadi|saja)|rangkum (ini|yang tadi|saja)|tampilkan isinya|poin penting|spreadsheet/.test(q)
@@ -242,56 +285,77 @@
         const chooseNew=/\b(?:pilih|ganti|buka) (?:dokumen|file|berkas)\b|\b(?:dokumen|file|berkas) (?:lain|baru|berbeda)\b/.test(q)
           &&documentFormat(q)!=='edit';
         const browse=/^(?:tolong )?(buka|cari)\w* (?:file|dokumen|berkas)/.test(q)&&!/\b(?:tadi|itu|ini)\b/.test(q);
-        if(compare){
-          if(!doc)doc=await tool<Doc>('choose');
-          reference=await tool<Doc>('choose');
-        }else if(!doc||(!currentDoc&&(chooseNew||browse))){
-          const selected=await tool<Doc>('choose');
-          doc=selected;reference=null;
-        }
-        last=text;format=documentFormat(q);
-        await presentDoc();
+        const reuse=doc&&(compare||currentDoc||!(chooseNew||browse));
+        const selected=reuse?doc:await tool<Doc>('choose');
+        if(!selected||token!==generation)return;
+        const reference=compare?await tool<Doc>('choose'):null;
+        await presentDoc({doc:selected,reference,format:documentFormat(q),prompt:text},token);
       }else{
         const response=await voice('assistant',text);
+        if(token!==generation)return;
+        if(response.message==='REVA_READER'){
+          await dismiss(true);
+          return;
+        }
         if(response.message==='REVA_DOCUMENT' && response.text?.includes('dokumen')){
           pending=false;
           return await ask(response.text);
         }
         answer=response.text||response.message;
-        if(response.text&&summaryRequest(q)&&!['Tampilkan saja','Catatan lokal','REVA_DOCUMENT'].includes(response.message)){
-          await detach(answerReading(response.text));
-        }
       }
     }catch(e){
-      if(isDocument&&String(e)!=='Dibatalkan.'){feature=32;error=e;retry=()=>void ask(text)}
+      if(token!==generation)return;
+      if(isDocument)fileFailure(e);
       else if(!isDocument&&(e==='dispatch/permission-required'||e==='dispatch/feature-disabled')){
         status='Periksa izin Tanya AI, Jaringan dan Model lokal di Pengaturan.';
       }else status=problem(e);
-    }finally{pending=false;await tick();if(!leaving)input?.focus()}
+    }finally{if(token===generation){pending=false;await tick();if(!leaving)input?.focus()}}
   }
   let restoring=false;
   async function restorePapers(){
+    const token=generation;
     const keys=Object.keys(localStorage).filter(k=>/^reva\.paper\.[a-f0-9-]{36}$/.test(k));
     if(!keys.length||restoring)return;
     restoring=true;
     try{
       const flags=await invoke<{enabledFeatureIds:number[];grantedPermissions:string[]}>('get_settings_snapshot');
-      if(![211,236].every(id=>flags.enabledFeatureIds.includes(id))||!flags.grantedPermissions.includes('local_files_or_storage'))return;
+      if(token!==generation||![211,236].every(id=>flags.enabledFeatureIds.includes(id))||!flags.grantedPermissions.includes('local_files_or_storage'))return;
       const rows=await tool<Note[]>('list');
       for(const key of keys.slice(0,12)){
+        if(token!==generation)return;
         const id=key.slice('reva.paper.'.length);
         const position=JSON.parse(localStorage.getItem(key)||'null');
         if(!rows.some(n=>n.id===id)||!Array.isArray(position)||position.length!==2||!position.every(Number.isInteger))continue;
         await invoke('note_window',{action:'restore',id,position});
       }
-    }catch(e){if(e!=='dispatch/safe-mode-blocked')status=problem(e)}
+    }catch(e){if(token===generation&&e!=='dispatch/safe-mode-blocked')status=problem(e)}
     finally{restoring=false}
   }
   onMount(()=>{
-    void restorePapers();
-    const events=[listen('safe-mode:changed',()=>void restorePapers()),listen('assistant:park',()=>void dismiss(true)),listen<string>('assistant:page',e=>void show(e.payload)),listen('notes:changed',()=>{if(page==='today')void agenda()})];
-    void show(location.hash.slice(1));
-    return ()=>{for(const sub of events)void sub.then(off=>off())};
+    let alive=true;
+    const events=[
+      listen('reader:revoked',()=>revoke(false)),
+      onEvent('safe-mode:changed',e=>{
+        if(e.mode!=='inactive')revoke(true);
+        else if(ready)void restorePapers();
+      }),
+      onEvent('permission:status-changed',e=>{
+        if(e.state!=='granted'&&(e.permission==='local_files_or_storage'||e.permission==='windows_system_control'))revoke(true);
+      }),
+      listen('assistant:park',()=>void dismiss(true)),
+      listen<string>('assistant:page',e=>void show(e.payload)),
+      listen('notes:changed',()=>{if(page==='today')void agenda()})
+    ];
+    void Promise.all(events).then(()=>{
+      if(!alive)return;
+      ready=true;
+      void restorePapers();
+      void show(location.hash.slice(1));
+    }).catch(()=>{if(alive)status='Pemantauan izin belum siap. Buka kembali panel ini.'});
+    return ()=>{
+      alive=false;ready=false;generation++;
+      for(const sub of events)void sub.then(off=>off()).catch(()=>{});
+    };
   });
 </script>
 <svelte:window onkeydown={e=>{if(e.key==='Escape')void dismiss()}}/>
@@ -335,8 +399,8 @@
             <li><div class="line"><strong>{step.title}</strong><span>{step.state}</span></div>
               {#if step.draft}
                 {#key step.draft}
-                  <MeetingDraft draft={step.draft} saved={date=>{step.state='Tersimpan';focus={day:date,at:Date.now()}}}
-                    busy={value=>pending=value} cancelled={()=>step.state='Dibatalkan'}/>
+                  <MeetingDraft draft={step.draft} saved={date=>{if(report.includes(step)){step.state='Tersimpan';focus={day:date,at:Date.now()}}}}
+                    busy={value=>{if(report.includes(step))pending=value}} cancelled={()=>step.state='Dibatalkan'}/>
                 {/key}
               {:else}
                 <p>{step.detail}</p>
@@ -346,24 +410,24 @@
         </ol>
       {:else if answer}<article>{answer}</article>
       {:else if matches}
-        <h2>{matches.total ? matches.total+' dokumen' : 'Belum ditemukan'} · {searchName}</h2>
+        <h2>{matches.total ? matches.total+' dokumen' : 'Belum ditemukan'} · {matches.query}</h2>
         <p>Dokumen, Unduhan dan Desktop atau folder pilihan{matches.limited?' · pencarian sebagian':''}</p>
         {#each matches.files as row (row.id)}
           <button class="result" disabled={pending} onclick={()=>void selectMatch(row.id)}>
             <span>{row.title}</span><small>{row.folder} · {new Date(row.modified*1000).toLocaleDateString('id-ID')}</small>
           </button>
         {/each}
-        <button disabled={pending} onclick={()=>void find(searchName,true)}>Cari di folder lain</button>
-      {:else if doc}{#key doc}<DocumentView {doc} {format} prompt={last} {save} {reference}/>{/key}
+        <button disabled={pending} onclick={()=>{if(matches)void find(matches,true)}}>Cari di folder lain</button>
+      {:else if inline}{#key inline}<DocumentView {...inline} {save}/>{/key}
       {:else if !error}
         <div class="welcome"><IslandIcon name="sound" size={30}/><h2>Apa yang ingin kamu lihat?</h2>
           <p>{pending?'Sedang diproses…':'Tanyakan lewat suara atau ketik permintaanmu.'}</p></div>
       {/if}
     </div>
-    {#if error}<Access {error} {feature} read={feature===32&&format!=='excel'} retry={()=>retry()} />{/if}
+    {#if error}<Access {error} feature={32} retry={requestAgain} />{/if}
     <form class="line" onsubmit={e=>{e.preventDefault();void ask(prompt)}}>
-      <input class="grow" bind:this={input} aria-label="Permintaan" placeholder={doc?'Mau ditampilkan seperti apa?':'Tanya REVA…'} maxlength="5000" bind:value={prompt} disabled={pending}/>
-      <button type="submit" class="accent round" aria-label="Kirim" disabled={!prompt.trim()||pending}><IslandIcon name="send" size={20}/></button>
+      <input class="grow" bind:this={input} aria-label="Permintaan" placeholder={doc?'Mau ditampilkan seperti apa?':'Tanya REVA…'} maxlength="5000" bind:value={prompt} disabled={!ready||pending}/>
+      <button type="submit" class="accent round" aria-label="Kirim" disabled={!ready||!prompt.trim()||pending}><IslandIcon name="send" size={20}/></button>
     </form>
   {/if}
   {#if status}<div role="status">{status}</div>{/if}

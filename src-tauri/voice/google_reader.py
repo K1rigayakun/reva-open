@@ -3,7 +3,6 @@ from datetime import date, datetime, time, timedelta
 from email.header import decode_header, make_header
 import json
 import re
-import sys
 
 SCOPES = {
     "gmail": "https://www.googleapis.com/auth/gmail.metadata",
@@ -109,12 +108,11 @@ def _calendar(get):
     return {"items": items, "more": bool(rows.get("nextPageToken"))}
 
 
-def read(service, choose, root):
+def read(service, choose):
     if service not in SCOPES:
         raise Unavailable("google/request")
     label = "Gmail" if service == "gmail" else "Kalender Google"
     config = _client(choose("google", "Hubungkan " + label + " · Pilih klien OAuth Desktop"))
-    sys.path.insert(0, str(root / "voice" / "google-libs"))
     try:
         from google_auth_oauthlib.flow import InstalledAppFlow, WSGITimeoutError
         from requests import Session

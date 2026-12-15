@@ -74,12 +74,19 @@ pub(super) fn recording(app: &AppHandle) {
     }
 }
 
-pub(super) fn present(app: &AppHandle, answer: &str) {
-    if app.state::<Control>().shown.swap(true, SeqCst) {
+pub(super) fn current_capture(app: &AppHandle, turn: u64) -> bool {
+    let state = app.state::<Control>();
+    state.capture.1.load(SeqCst) == turn && !state.exiting.load(SeqCst)
+}
+
+pub(super) fn present(app: &AppHandle, answer: &str, active: impl Fn() -> bool) {
+    let state = app.state::<Control>();
+    let valid = || active() && state.narrating.load(SeqCst) && !state.exiting.load(SeqCst);
+    if !valid() || state.shown.swap(true, SeqCst) {
         return;
     }
     let _ = app.emit_to("island", "voice:reply", answer);
-    let _ = super::display::transcript(app, answer);
+    let _ = super::display::transcript_if(app, answer, valid);
 }
 
 fn set_listening(app: &AppHandle, value: bool) {
@@ -154,10 +161,13 @@ fn narrate(app: &AppHandle, answer: String, turn_epoch: u64) {
         if state.playback.1.load(SeqCst) != epoch || state.exiting.load(SeqCst) {
             return;
         }
-        state.narrating.store(false, SeqCst);
         if !state.shown.load(SeqCst) {
-            present(&handle, &answer);
+            present(&handle, &answer, || state.playback.1.load(SeqCst) == epoch);
         }
+        if state.playback.1.load(SeqCst) != epoch {
+            return;
+        }
+        state.narrating.store(false, SeqCst);
         if !matches!(result,Ok(Reply{message,..}) if message.ends_with("Selesai diputar.")) {
             let _ = handle.emit_to(
                 "island",
@@ -200,7 +210,11 @@ fn turn(app: &AppHandle, mode: Op, epoch: u64) -> Result<(), String> {
         return Ok(());
     }
     let summary = crate::island_tools::reader::summary_request(&prompt);
+    let policy = app.state::<crate::app::AppCore>().revocations(49);
     let reply = execute(Op::Answer, prompt)?;
+    if !current_capture(app, epoch) {
+        return Ok(());
+    }
     let private = reply.message == "Tampilkan saja";
     let Some(answer) = reply.text else {
         tell(app, &reply.message);
@@ -213,13 +227,19 @@ fn turn(app: &AppHandle, mode: Op, epoch: u64) -> Result<(), String> {
         return Ok(());
     }
     if private {
-        let _ = super::display::transcript(app, &answer);
+        let _ = super::display::transcript_if(app, &answer, || current_capture(app, epoch));
         tell(app, "Jawaban ditampilkan tanpa suara.");
         return Ok(());
     }
     if summary
         && state.capture.1.load(SeqCst) == epoch
-        && crate::island_tools::reader::show_answer(app, &answer)
+        && reply.message != "Catatan lokal"
+        && crate::island_tools::reader::show_answer(
+            app,
+            &answer,
+            crate::island_tools::reader::Origin::Spoken(epoch),
+            policy,
+        )
     {
         narrate(app, "Ini ringkasan yang kamu minta.".into(), epoch);
     } else {
@@ -348,12 +368,12 @@ fn poll(app: &AppHandle) {
         let escape = down(VK_ESCAPE);
         if escape && !escaping {
             let _ = app.emit_to("island", "island:escape", ());
-            super::display::dismiss_reply(app);
             if state.in_turn.load(SeqCst) {
                 cancel(&state.capture);
                 tell(app, "Dibatalkan.");
             }
             stop_speech(app);
+            super::display::dismiss_reply(app);
         }
         escaping = escape;
         let alt = down(VK_MENU);

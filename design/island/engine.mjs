@@ -226,7 +226,7 @@ function wake(){
 }
 function impact(k,x,y,t=now(),u,v){
  const speed=Math.hypot(x,y);if(speed<520||reduced.matches)return;
- const strength=clamp((speed-480)/1300);
+ const strength=clamp(.21+.79*(speed-520)/1020);
  impulses.push({at:t,k,u,v,x:x/speed*strength,y:y/speed*strength});wake()
 }
 function shake(k,time){
@@ -235,7 +235,7 @@ function shake(k,time){
     const direct=k===h.k;if(!direct&&h.k!=='main')continue;
     const dt=(time-h.at-(direct?0:68))*.001;if(dt<0||dt>=1)continue;
     const pos=channel(dt,7)*(direct?1:.38),s=channel(dt,8)*(direct?1:.38);
-    x+=h.x*300*pos;y+=h.y*300*pos;
+    x+=h.x*145*pos;y+=h.y*145*pos;
     sx+=(-Math.abs(h.x)+.54*Math.abs(h.y))*s;sy+=(-Math.abs(h.y)+.75*Math.abs(h.x))*s;
  }
  const mult=Math.min(1,10/(Math.hypot(x,y)||1)),strain=n=>Math.min(1.22,Math.max(.82,1+n));
@@ -348,16 +348,22 @@ function outlineOf(b,t){
  const patch=hits.map(h=>{
     const u=h.u??(Math.abs(h.x)>Math.abs(h.y)?(h.x>0?0:1):.5);
     const v=h.v??(Math.abs(h.y)>Math.abs(h.x)?(h.y>0?0:1):.5);
-    const a=channel((t-h.at)*.001,8)*240;
-    return {u,v,dx:h.x*a,dy:h.y*a}
+    const a=channel((t-h.at)*.0007,8)*610;
+    // The impact pushes the contact edge inward while the free side stretches.
+    const nx=clamp((Math.abs(u-.5)-.35)*7),ny=clamp((Math.abs(v-.5)-.28)*5);
+    return {u,v,dx:h.x*a*(.32+.68*nx),dy:h.y*a*(.32+.68*ny)}
  });
  function point(x,y){
     let dx=0,dy=0;
     for(const q of patch){
-      const pressure=Math.exp(-((x-q.u*b.w)**2+(y-q.v*b.h)**2)/340)+.43*Math.exp(-((x-(1-q.u)*b.w)**2+(y-(1-q.v)*b.h)**2)/550);
-      dx+=q.dx*pressure;dy+=q.dy*pressure
+      const ax=x-q.u*b.w,ay=y-q.v*b.h;
+      const extent=Math.min(26,b.h*.36);
+      const pressure=Math.exp(-(ax*ax+ay*ay)/(extent*extent));
+      const side=Math.exp(-((x-(1-q.u)*b.w)**2+ay*ay)/(extent*extent*1.8));
+      const end=Math.exp(-(ax*ax+(y-(1-q.v)*b.h)**2)/(extent*extent*1.8));
+      dx+=q.dx*(pressure+.54*side);dy+=q.dy*(pressure+.54*end)
     }
-    const weight=Math.min(1,7/(Math.hypot(dx,dy)||1));path.lineTo(b.x+x+dx*weight,b.y+y+dy*weight)
+    const weight=Math.min(1,Math.min(16,b.h*.31)/(Math.hypot(dx,dy)||1));path.lineTo(b.x+x+dx*weight,b.y+y+dy*weight)
  }
  const ends=[[b.w-r,r],[b.w-r,b.h-r],[r,b.h-r],[r,r]];
  ends.forEach(([x,y],i)=>{
@@ -419,6 +425,9 @@ function paint(time){
  const box={x:560-w/2+kick.x,y:top+(height-h)/2+kick.y,w,h};
  mainBox=box;boxes.set('main',box);
  Object.assign(shell.style,{left:box.x+'px',top:box.y+'px',width:w+'px',height:h+'px',borderRadius:Math.min(h/2,33)+'px'});
+ // Let the labels yield with the glass without moving the native hit region.
+ const squeeze=Math.min(.085,Math.max(0,1-kick.w)*1.9+Math.abs(kick.x)*.004);
+ face.n.style.transform=impulses.length?'translate('+kick.x*.73+'px,'+kick.y*.48+'px) scale('+(1-squeeze)+','+Math.max(.92,Math.min(1,kick.h))+')':'';
  const elapsed=clamp((t-face.at)/450)*450;
  if(face.elapsed!==elapsed){
    face.elapsed=elapsed;
@@ -587,11 +596,14 @@ function pin(){
 const notices=[];
 let brief=null,unseen=false,briefUnread=false;
 let upcoming=[],alarmUnread=false;
+const alarmSeen='reva.routine.alarmSeen';
+function memberIds(items){return items.flatMap(item=>item.members??[item.id])}
 function alarms(items,fresh,quiet){
  if(!upcoming.length&&!items.length)return;
- if(!fresh&&items.length===upcoming.length&&items.every((item,i)=>item.id===upcoming[i].id&&item.message===upcoming[i].message))return;
+ if(!fresh&&items.length===upcoming.length&&items.every((item,i)=>item.id===upcoming[i].id&&item.message===upcoming[i].message&&item.members?.join('|')===upcoming[i].members?.join('|')))return;
  upcoming=items;
- alarmUnread=items.length>0&&(alarmUnread||fresh);
+ const seenIds=new Set((localStorage.getItem(alarmSeen)||'').split('|'));
+ alarmUnread=memberIds(items).some(id=>!seenIds.has(id));
  if(state==='alerts')show('alerts');
  else{
   updateBadge();
@@ -619,6 +631,7 @@ function notify(message){
 function alerts(){
  primary('idle');
  unseen=briefUnread=alarmUnread=false;
+ if(upcoming.length)localStorage.setItem(alarmSeen,memberIds(upcoming).join('|'));
  if(brief)localStorage.setItem('reva.routine.seen',brief.id);
  const summary=brief?'<button type="button" data-to="'+(brief.id.endsWith('-evening')?'recap':'today')+'" class="daily"><b>'+escape(brief.heading)+'</b><span>'+escape(brief.summary)+'</span></button>':'';
  const reminders=upcoming.map(item=>'<button type="button" data-to="'+(item.destination==='orders'?'orders':item.destination==='renewals'?'renewals':'today')+'" class="daily"><b>'+escape(item.message)+'</b></button>').join('');
@@ -766,7 +779,7 @@ listen(document,'pointermove',e=>{
    if(Math.abs(next-light)>.016){light=next;wake()}
  }
  if(drag&&Math.abs(drag.y-y)>30){spin(Math.sign(drag.y-y));drag.y=y;cancelClick=true}
- if(last&&n&&n!==last.n&&t-last.t<115&&e.pointerType==='mouse'&&!drag){
+ if((n!==shell||!window.__TAURI_INTERNALS__)&&last&&n&&n!==last.n&&t-last.t<115&&e.pointerType==='mouse'&&!drag){
    const dt=Math.max(3,t-last.t)/1000;
    const rect=n.getBoundingClientRect();
    if(last.x<rect.left||last.x>rect.right||last.y<rect.top||last.y>rect.bottom)
@@ -855,6 +868,10 @@ strip.setAttribute('aria-pressed',String(pinned));
 look();layout();show(rest());
 const events={
  'island:transfer':transfer,
+ 'island:impact':([x,y,u,v])=>{
+   if(lab||drag||state==='hidden'||root.hasAttribute('data-transfer'))return;
+   if([x,y,u,v].every(Number.isFinite))impact('main',x,y,now(),clamp(u),clamp(v))
+ },
  'safe-mode:changed':e=>{if(material==='adaptive'){if(e.mode!=='inactive')clearTint()}},
  'permission:status-changed':e=>{if(e.permission==='screen_capture_or_display_sampling'&&material==='adaptive'&&e.state!=='granted')clearTint()},
  'voice:armed':v=>{scene.classList.toggle('armed',!!v);shell.setAttribute('aria-label',v?'REVA · Hey Reva aktif':'REVA')},
