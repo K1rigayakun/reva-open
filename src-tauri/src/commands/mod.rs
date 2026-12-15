@@ -342,6 +342,7 @@ pub enum Surface {
     #[default]
     Ask,
     Today,
+    Orders,
     Tool,
     Notes,
     Voice,
@@ -355,6 +356,7 @@ impl Surface {
         Some(match self {
             Self::Ask => "index.html#ask",
             Self::Today => "index.html#today",
+            Self::Orders => "index.html#orders",
             Self::Tool => "index.html#tool",
             Self::Notes => "index.html#notes",
             Self::Voice => "index.html#voice",

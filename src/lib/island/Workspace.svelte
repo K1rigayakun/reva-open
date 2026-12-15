@@ -86,6 +86,7 @@
       version++;
     }
     if(name==='today'){agendaPrompt='';when=new Date();focus={day:when,at:Date.now()};void agenda()}
+    if(name==='orders'){localPrompt='Tindak lanjut pelanggan';version++}
     page=Object.hasOwn(titles,name)?name as Page:'ask';
     if(page==='ask'){await tick();input?.focus()}
   }

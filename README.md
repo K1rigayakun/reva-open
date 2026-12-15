@@ -35,6 +35,8 @@ The island bell shows reminders while REVA is running with local calendar access
 
 “Cek biaya dan lihat pesanan” uses the open table and local orders. The amount check requires a single Biaya or Pengeluaran column in a complete table. Review the rows for subtotals and mixed currencies before using the result.
 
+**Pesanan** tracks the promised customer update and delivery separately. The island checks pending deadlines each minute while the app is running with local access. The bell groups items due within 30 minutes and flags overdue items. Open a group to check the order book. Recording evidence of a customer update leaves the delivery deadline active, and vice versa. The app relies on the evidence you enter. It never messages a customer automatically.
+
 In **Pengaturan → Agenda**, opt in to a morning summary or an afternoon recap. Choose local times and, optionally, a quiet interval. REVA uses the island bell while the app is running and has access to local notes. Opening a summary takes you to the current agenda. It does not read your inbox or join a call.
 
 The summary uses the first 50 characters of each dated note's first line. Include a time range and a meeting keyword such as “14.00–14.30 Rapat” for automatic deferral. This setting pauses the daily summaries only. If you miss a window, REVA shows the current summary instead of stacking old ones.

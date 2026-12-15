@@ -49,6 +49,28 @@ def load(path):
 SCOPES={"memory":"REVA:memory:v1","order":"REVA:order:v1"}
 
 
+def _deadlines(row):
+    """Project unfulfilled deadlines only. Keep the customer and proofs in the order book."""
+    try:
+        order = json.loads(row["text"])
+        pending = {}
+        for at, proof in (("contact", "contacted"), ("due", "receipt")):
+            if not isinstance(order[proof], str) or order[proof].strip():
+                continue
+            stamp = order[at]
+            if isinstance(stamp, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}", stamp):
+                try:
+                    datetime.strptime(stamp, "%Y-%m-%dT%H:%M")
+                except ValueError:
+                    continue
+                pending[at] = stamp
+        if pending:
+            return {"id": row["id"], "day": "", "pending": pending}
+    except (ValueError, TypeError, KeyError, RecursionError):
+        pass
+    return None
+
+
 def notes(req):
     scope=SCOPES.get(req.get("scope"))
     def visible(row):
@@ -58,13 +80,24 @@ def notes(req):
         return marker==scope if scope else marker not in SCOPES.values()
 
     identity = req.get("id", "")
-    if req["op"] == "list":
+    if req["op"] in ("list", "timeline"):
         if identity:
             result=load(note_path(identity))
             return [result] if visible(result) else []
         if not BOOK.is_dir():
             return []
         paths = sorted(BOOK.glob("*.bin"), key=lambda p: p.stat().st_mtime_ns, reverse=True)
+        if req["op"] == "timeline":
+            result = []
+            for path in paths:
+                if not NOTE_ID.fullmatch(path.stem) or not (row := load(path)):
+                    continue
+                if row.get("link") == SCOPES["order"]:
+                    if task := _deadlines(row):
+                        result.append(task)
+                elif visible(row) and row.get("day"):
+                    result.append(row)
+            return result
         return [row for p in paths if NOTE_ID.fullmatch(p.stem)
                 and visible(row:=load(p))]
     path = note_path(identity)
@@ -284,7 +317,7 @@ def main(req):
             return google_reader.read(req["service"], choose, ROOT)
         except google_reader.Unavailable as exc:
             raise Message(str(exc)) from None
-    if op in {"list","save","forget"}:
+    if op in {"list","save","forget","timeline"}:
         return notes(req)
     if op=="inbox":
         import mail_import

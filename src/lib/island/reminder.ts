@@ -2,8 +2,36 @@ import {clock,interval} from './agenda';
 import {dayKey} from './tools';
 
 export const reminderPrefix='REVA:reminder:v1:';
-export type AlarmEntry={id:string;day:string;text:string;reminder?:string};
-export type DueAlarm={id:string;message:string};
+export type AlarmEntry={id:string;day:string;text:string;reminder?:string;contact?:string|null;due?:string|null};
+export type DueAlarm={id:string;message:string;orders?:boolean;members?:string[]};
+
+// Group multiple customers on the bell. Their identities and proof text never
+// leave the order book. Each milestone becomes urgent independently.
+export function orderDue(entries:AlarmEntry[],now:Date):DueAlarm[]{
+  const result:DueAlarm[]=[];
+  const minute=Math.floor(now.valueOf()/60000),day=dayKey(now);
+  for(const field of ['contact','due'] as const){
+    const label=field==='contact'?'Beri kabar':'Serahkan hasil';
+    const tasks:{id:string;left:number}[]=[];
+    for(const entry of entries){
+      const stamp=entry[field];
+      if(!stamp)continue;
+      const left=Date.parse(stamp)/60000-minute;
+      if(!Number.isInteger(left)||left>30)continue;
+      const phase=left>0?'soon':'now';
+      tasks.push({id:[entry.id,day,field,stamp,phase].join(':'),left});
+    }
+    tasks.sort((a,b)=>a.left-b.left);
+    for(const group of [tasks.filter(t=>t.left<=0),tasks.filter(t=>t.left>0)]){
+      if(!group.length)continue;
+      const at=group[0].left;
+      const hint=at<0?'lewat waktu':at===0?'sekarang':at+' menit lagi';
+      result.push({id:group[0].id,orders:true,members:group.map(t=>t.id),
+        message:label+' · '+group.length+' pesanan · '+(group.length>1&&at>0?'terdekat ':'')+hint});
+    }
+  }
+  return result;
+}
 
 export function getReminder(link:string,title:string){
   if(!link.startsWith(reminderPrefix))return null;

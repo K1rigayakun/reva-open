@@ -456,7 +456,13 @@ pub async fn island_days(window: WebviewWindow) -> Result<Value, String> {
         return Err(CLOSED.into());
     }
     tauri::async_runtime::spawn_blocking(move || {
-        let values = run(&window, &serde_json::json!({"op":"list"}))?;
+        // Fixed internal operation. The caller cannot supply an order scope or payload.
+        let core = window.state::<AppCore>();
+        let guard = NOTES.lock().map_err(|_| CLOSED)?;
+        access(&core, 211, "open")?;
+        let auth = access(&core, 236, "open")?;
+        let values = execute_tool(&core, &auth, br#"{"op":"timeline"}"#)?;
+        drop(guard);
         let records = values
             .as_array()
             .ok_or(CLOSED)?
@@ -464,7 +470,11 @@ pub async fn island_days(window: WebviewWindow) -> Result<Value, String> {
             .filter_map(|row| {
                 let day = row.get("day")?.as_str()?;
                 if day.is_empty() {
-                    return None;
+                    let pending = row.get("pending")?;
+                    return Some(serde_json::json!({
+                        "id":row.get("id")?,"day":"","text":"","pinned":false,
+                        "contact":pending.get("contact"),"due":pending.get("due")
+                    }));
                 }
                 let title = row
                     .get("text")?

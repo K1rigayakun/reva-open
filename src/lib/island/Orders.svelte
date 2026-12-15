@@ -112,12 +112,14 @@
       {:else}
         {#each visible as row (row.note.id)}
           {@const o=row.order}
-          {@const due=next(o)}
           <button class="row" disabled={loading} onclick={()=>edit(row)}>
             <span class="grow"><strong>{o.customer}</strong> · {o.item}
               <small>{progress(o)}{o.assignee?' · '+o.assignee:''}</small>
             </span>
-            {#if due}<small class={{urgent:due<=localStamp(now)}}>{!o.contacted.trim()&&due===o.contact?'Beri kabar':'Serahkan hasil'} · {time(due)}</small>{/if}
+            <span class="milestones">
+              {#if !o.contacted.trim()}<small class:urgent={!!o.contact&&o.contact<=localStamp(now)}>Beri kabar · {time(o.contact)}</small>{/if}
+              {#if !o.receipt.trim()}<small class:urgent={!!o.due&&o.due<=localStamp(now)}>Serahkan hasil · {time(o.due)}</small>{/if}
+            </span>
           </button>
         {:else}
           {#if ready}<p>{query?'Tidak ada pesanan yang cocok.':'Belum ada permintaan pelanggan.'}</p>
@@ -184,6 +186,8 @@
 </div>
 
 <style>
+  .milestones{display:grid;gap:5px;min-width:0;text-align:right;overflow-wrap:anywhere}
+  @media (max-width:540px){.milestones{text-align:left;width:100%}.row{flex-wrap:wrap}}
   .book{display:flex;flex-direction:column;gap:9px;height:100%;overflow-wrap:anywhere}
   .wrap{flex-wrap:wrap}
   .scroll{flex:1;overflow:auto;min-height:0;padding-right:6px}

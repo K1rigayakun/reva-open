@@ -596,7 +596,7 @@ function alerts(){
  unseen=briefUnread=alarmUnread=false;
  if(brief)localStorage.setItem('reva.routine.seen',brief.id);
  const summary=brief?'<button type="button" data-to="today" class="daily"><b>'+escape(brief.heading)+'</b><span>'+escape(brief.summary)+'</span></button>':'';
- const reminders=upcoming.map(item=>'<button type="button" data-to="today" class="daily"><b>'+escape(item.message)+'</b></button>').join('');
+ const reminders=upcoming.map(item=>'<button type="button" data-to="'+(item.orders?'orders':'today')+'" class="daily"><b>'+escape(item.message)+'</b></button>').join('');
  const contents=reminders+summary+notices.map(msg=>'<p>'+escape(msg)+'</p>').join('');
  pane('alerts',86,Math.min(308,(brief?196:112)+upcoming.length*52+Math.max(0,notices.length-(brief?0:1))*46),
   '<div class="notices"><h2>Notifikasi</h2>'+(contents||'<p>Belum ada notifikasi dari REVA.</p>')+'</div>',390)
@@ -720,7 +720,7 @@ listen(root,'click',ev=>{
   year=d.getFullYear();month=d.getMonth();day=Math.min(day,new Date(year,month+1,0).getDate());show('calendar');return
  }
  if(to==='listen'||to==='cancel'){invoke('island_microphone',{cancel:to==='cancel'}).catch(()=>respond('Periksa izin mikrofon.'));return}
- if(['ask','settings','notes','voice','today'].includes(to)){open(to);return}
+ if(['ask','settings','notes','voice','today','orders'].includes(to)){open(to);return}
  if(shell.contains(ev.target)){
    if(expanded())closeSurfaces();
    else void panel('wheel')

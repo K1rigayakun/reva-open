@@ -12,7 +12,7 @@ export default defineConfig({
   // tests need Svelte's client build: its server build never ticks a Spring
   ssr: env?.VITEST ? { resolve: { conditions: ['browser'] } } : undefined,
   test: {
-    include: ['tests/motion-contracts/**/*.test.ts', 'tests/layout/**/*.test.ts', 'tests/registry/**/*.test.ts', 'tests/safe-mode/**/*.test.ts'],
+    include: ['tests/island/**/*.test.ts', 'tests/motion-contracts/**/*.test.ts', 'tests/layout/**/*.test.ts', 'tests/registry/**/*.test.ts', 'tests/safe-mode/**/*.test.ts'],
     setupFiles: ['tests/motion-contracts/helpers/setup.ts'],
     // inlined so the `browser` condition above also reaches esm-env inside Svelte
     server: { deps: { inline: ['svelte', 'esm-env'] } },

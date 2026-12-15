@@ -1,4 +1,4 @@
-import { alarmDue, type AlarmEntry, type DueAlarm } from './reminder';
+import { alarmDue, orderDue, type AlarmEntry, type DueAlarm } from './reminder';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { agendaRows, shiftDay, clock } from './agenda';
@@ -76,13 +76,17 @@ export function runRoutine(
   }
   function notify(rows:Entry[],now:Date,p:Routine){
     const dueNow=rows.map(r=>alarmDue(r,now)).filter((r):r is DueAlarm=>!!r);
+    dueNow.push(...orderDue(rows,now));
     const t=clock(now.getHours()*60+now.getMinutes()).replace('.',':');
-    const old=(localStorage.getItem(history)||'').split('|').filter(id=>id.includes(':'+dayKey(now)+':'));
-    const unseen=dueNow.filter(r=>!old.includes(r.id));
-    if(unseen.length){
-      localStorage.setItem(history,old.concat(unseen.map(r=>r.id)).slice(-256).join('|'));
-    }
-    alerts(dueNow,unseen.length>0,quiet(t,p));
+    const prior=localStorage.getItem(history)||'';
+    const old=new Set(prior.split('|'));
+    const fresh=(r:DueAlarm)=>(r.members??[r.id]).some(id=>!old.has(id));
+    const first=dueNow.findIndex(fresh);
+    if(first>0)dueNow.unshift(...dueNow.splice(first,1));
+    const current=dueNow.flatMap(r=>r.members??[r.id]).join('|');
+    if(!current&&prior)localStorage.removeItem(history);
+    else if(current!==prior)localStorage.setItem(history,current);
+    alerts(dueNow,first>=0,quiet(t,p));
     const slot=due(p,now);
     if(!slot){
       if(delivered){delivered='';publish(null,false)}
